@@ -19,7 +19,9 @@ export default defineConfig({
     },
   },
   manifest: ({ browser }) => ({
-    name: "In Situ Translator",
+    name: "__MSG_extName__",
+    description: "__MSG_extDescription__",
+    default_locale: "en",
     homepage_url: "https://github.com/natsukium/in-situ-translator",
     permissions: [
       "storage",
@@ -30,15 +32,15 @@ export default defineConfig({
     commands: {
       "toggle-page": {
         suggested_key: { default: "Alt+Shift+T" },
-        description: "Translate page / show original",
+        description: "__MSG_commandTogglePage__",
       },
       "translate-selection": {
         suggested_key: { default: "Alt+Shift+S" },
-        description: "Translate selection",
+        description: "__MSG_commandTranslateSelection__",
       },
       "pick-element": {
         suggested_key: { default: "Alt+Shift+E" },
-        description: "Pick an element to translate",
+        description: "__MSG_commandPickElement__",
       },
     },
     // wllama starts its workers from blob: URLs, which Firefox's extension pages refuse

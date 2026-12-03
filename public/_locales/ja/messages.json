@@ -1,0 +1,9 @@
+{
+  "extName": { "message": "In Situ Translator" },
+  "extDescription": {
+    "message": "レイアウトやリンクを崩さずWebページをその場で翻訳。ブラウザー内でのプライベート翻訳と自分の翻訳サーバーの両方に対応します。"
+  },
+  "commandTogglePage": { "message": "ページを翻訳／原文に戻す" },
+  "commandTranslateSelection": { "message": "選択範囲を翻訳" },
+  "commandPickElement": { "message": "部分を選んで翻訳" }
+}
