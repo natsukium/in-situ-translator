@@ -1,0 +1,61 @@
+import type { TranslateRequest } from "./engines/types";
+import type { DownloadProgress, LocalStatus } from "./local/runtime";
+import type { PlaceholderShape } from "./segment";
+
+export const TRANSLATE_PORT = "translate";
+
+export type PortRequest =
+  | { type: "translate"; id: number; text: string; shape: PlaceholderShape; context: string }
+  /** Drops the request if it is still queued; one that already started runs to completion. */
+  | { type: "cancel"; id: number };
+export type PortResponse =
+  | { type: "result"; id: number; translation: string }
+  | { type: "error"; id: number; message: string }
+  | { type: "cancelled"; id: number };
+
+/** Commands sent to the content script of a tab. */
+export type ContentCommand =
+  | { type: "translate-page" }
+  | { type: "restore" }
+  | { type: "translate-selection" }
+  | { type: "pick-element" }
+  | { type: "get-state" };
+
+export interface ContentState {
+  active: boolean;
+}
+
+/** Requests handled by the background script. */
+export type BackgroundRequest =
+  | { type: "local-status" }
+  | { type: "local-download" }
+  | { type: "server-models" }
+  | { type: "cache-clear" };
+
+/** Requests handled by the offscreen document that hosts the local model in Chrome. */
+export type OffscreenRequest = { target: "offscreen" } & (
+  | { type: "local-translate"; id: number; req: TranslateRequest }
+  | { type: "local-abort"; id: number }
+  | { type: "local-status" }
+  | { type: "local-download" }
+);
+
+export type Broadcast = { type: "local-progress"; progress: DownloadProgress };
+
+export type { LocalStatus };
+
+/** How the background and the offscreen document answer a request: errors cross as messages. */
+export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/** Answers through `sendResponse` once `work` settles; the listener must then return true. */
+export function respond(work: Promise<unknown>, sendResponse: (reply: Reply<unknown>) => void): void {
+  work.then(
+    (value) => sendResponse({ ok: true, value }),
+    (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+  );
+}
+
+export function unwrap<T>(reply: Reply<T>): T {
+  if (!reply.ok) throw new Error(reply.error);
+  return reply.value;
+}

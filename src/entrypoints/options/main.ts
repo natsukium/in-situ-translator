@@ -1,0 +1,104 @@
+import { browser } from "wxt/browser";
+import { unwrap, type BackgroundRequest, type Broadcast, type LocalStatus, type Reply } from "@/lib/messages";
+import type { ProfileSetting } from "@/lib/profiles";
+import { getSettings, updateSettings, type EngineMode } from "@/lib/settings";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+async function ask<T>(req: BackgroundRequest): Promise<T> {
+  return unwrap((await browser.runtime.sendMessage(req)) as Reply<T>);
+}
+
+const settings = await getSettings();
+
+const serverUrl = $<HTMLInputElement>("server-url");
+serverUrl.value = settings.serverUrl;
+serverUrl.addEventListener("change", () => void updateSettings({ serverUrl: serverUrl.value.trim() }));
+
+const model = $<HTMLSelectElement>("model");
+if (settings.model) model.add(new Option(settings.model, settings.model));
+model.value = settings.model;
+model.addEventListener("change", () => void updateSettings({ model: model.value }));
+
+const profile = $<HTMLSelectElement>("profile");
+profile.value = settings.profile;
+profile.addEventListener("change", () => void updateSettings({ profile: profile.value as ProfileSetting }));
+
+const testResult = $("test-result");
+$("test").addEventListener("click", async () => {
+  testResult.textContent = "Connecting…";
+  try {
+    const models = await ask<string[]>({ type: "server-models" });
+    const selected = model.value;
+    model.length = 1;
+    for (const id of models) model.add(new Option(id, id));
+    model.value = models.includes(selected) ? selected : "";
+    testResult.textContent = `Connected: ${models.join(", ")}`;
+  } catch (e) {
+    testResult.textContent = `Failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+});
+
+const concurrency = $<HTMLInputElement>("concurrency");
+concurrency.value = String(settings.concurrency);
+concurrency.addEventListener("change", () => {
+  const n = Math.min(64, Math.max(1, Math.round(Number(concurrency.value)) || 1));
+  concurrency.value = String(n);
+  void updateSettings({ concurrency: n });
+});
+
+for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="engine"]')) {
+  radio.checked = radio.value === settings.engine;
+  radio.addEventListener("change", () => void updateSettings({ engine: radio.value as EngineMode }));
+}
+
+const localStatus = $("local-status");
+const download = $<HTMLButtonElement>("download");
+const progress = $<HTMLProgressElement>("download-progress");
+
+async function refreshLocal(): Promise<void> {
+  try {
+    const s = await ask<LocalStatus>({ type: "local-status" });
+    if (!s.webgpu) {
+      localStatus.textContent = "WebGPU is not available in this browser.";
+      download.disabled = true;
+    } else {
+      localStatus.textContent = s.cached ? "Downloaded and ready." : "Not downloaded.";
+      download.disabled = s.cached;
+    }
+  } catch (e) {
+    localStatus.textContent = `Unavailable: ${e instanceof Error ? e.message : String(e)}`;
+    download.disabled = true;
+  }
+}
+
+browser.runtime.onMessage.addListener((msg: Broadcast) => {
+  if (msg.type !== "local-progress") return;
+  const { loadedBytes, totalBytes } = msg.progress;
+  if (loadedBytes !== undefined && totalBytes) {
+    progress.hidden = false;
+    progress.value = loadedBytes / totalBytes;
+  }
+});
+
+download.addEventListener("click", async () => {
+  download.disabled = true;
+  progress.hidden = false;
+  localStatus.textContent = "Downloading…";
+  try {
+    await ask<void>({ type: "local-download" });
+  } catch (e) {
+    localStatus.textContent = `Download failed: ${e instanceof Error ? e.message : String(e)}`;
+    download.disabled = false;
+    return;
+  }
+  progress.hidden = true;
+  await refreshLocal();
+});
+
+$("clear-cache").addEventListener("click", async () => {
+  await ask<void>({ type: "cache-clear" });
+  $("cache-result").textContent = "Cleared.";
+});
+
+void refreshLocal();

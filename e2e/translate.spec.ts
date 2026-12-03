@@ -1,0 +1,71 @@
+import { command, configure, expect, test } from "./fixtures";
+
+test("translates a page in place, keeping links and skipping code, and restores the exact original", async ({ page, background, server }) => {
+  await configure(background, server);
+  const body = `<h1>Getting started</h1><p>Read the <a href="/guide">guide</a> first.</p><ul><li>One</li><li>Two</li></ul><pre>npm install</pre>`;
+  await page.goto(server.page("/basic.html", body));
+  const original = await page.locator("body").innerHTML();
+
+  await command(background, page, { type: "translate-page" });
+  await expect(page.locator("h1")).toHaveText("[ja] Getting started");
+  await expect(page.locator("p")).toHaveText("[ja] Read the guide first.");
+  await expect(page.locator("p a")).toHaveAttribute("href", "/guide");
+  await expect(page.locator("li")).toHaveText(["[ja] One", "[ja] Two"]);
+  await expect(page.locator("pre")).toHaveText("npm install");
+  expect(server.received.map((c) => c.text)).not.toContain("npm install");
+
+  await command(background, page, { type: "restore" });
+  await expect.poll(() => page.locator("body").innerHTML()).toBe(original);
+});
+
+test("translates text the page adds later, in the light DOM and in open shadow roots", async ({ page, background, server }) => {
+  await configure(background, server);
+  await page.goto(server.page("/dynamic.html", `<p>Initial text</p>`));
+  await command(background, page, { type: "translate-page" });
+  await expect(page.locator("p")).toHaveText("[ja] Initial text");
+
+  await page.evaluate(() => {
+    const added = document.createElement("p");
+    added.id = "added";
+    added.textContent = "Loaded later";
+    document.body.append(added);
+    const host = document.createElement("x-card");
+    document.body.append(host);
+    host.attachShadow({ mode: "open" }).innerHTML = `<p>Inside a component</p>`;
+  });
+  await expect(page.locator("#added")).toHaveText("[ja] Loaded later");
+  await expect(page.locator("x-card p")).toHaveText("[ja] Inside a component");
+});
+
+test("uses the target language from the latest settings", async ({ page, background, server }) => {
+  await configure(background, server);
+  await page.goto(server.page("/settings.html", `<p>Hello there</p>`));
+  await command(background, page, { type: "translate-page" });
+  await expect(page.locator("p")).toHaveText("[ja] Hello there");
+  await command(background, page, { type: "restore" });
+
+  await configure(background, server, { targetLang: "fr" });
+  await command(background, page, { type: "translate-page" });
+  await expect(page.locator("p")).toHaveText("[fr] Hello there");
+});
+
+test("translates through the chat endpoint for a model that is not PLaMo", async ({ page, background, server }) => {
+  server.models = ["qwen3:8b"];
+  await configure(background, server);
+  await page.goto(server.page("/chat.html", `<p>Read the <a href="/guide">guide</a> first.</p>`));
+  await command(background, page, { type: "translate-page" });
+  await expect(page.locator("p")).toHaveText("[Japanese] Read the guide first.");
+  await expect(page.locator("p a")).toHaveAttribute("href", "/guide");
+  expect(server.received.map((c) => c.api)).toEqual(["chat"]);
+});
+
+test("leaves a paragraph untouched when the answer's placeholders do not fit", async ({ page, background, server }) => {
+  server.answer = (text) => `[ja] ${text.replace(/<x0>.*<\/x0>/, "<x0/>")}`;
+  await configure(background, server);
+  await page.goto(server.page("/broken.html", `<p>Read the <a href="/guide">guide</a> first.</p><p>Plain text</p>`));
+  const paragraph = await page.locator("p").first().innerHTML();
+  await command(background, page, { type: "translate-page" });
+  await expect(page.locator("p").nth(1)).toHaveText("[ja] Plain text");
+  await expect.poll(() => server.received.length).toBe(2);
+  await expect(page.locator("p").first()).toHaveJSProperty("innerHTML", paragraph);
+});

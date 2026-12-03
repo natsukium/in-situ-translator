@@ -1,0 +1,83 @@
+# A v* tag runs the CI jobs on the tagged revision, publishes the Forgejo
+# release with the packages attached, and, once the repository variable
+# STORE_SUBMIT is "true", submits them to the Chrome Web Store and AMO.
+# The stores' APIs only update an existing listing, so the first version of
+# each is submitted by hand and STORE_SUBMIT stays unset until then.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+enable-openid-connect: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  verify-tag:
+    name: the tag matches package.json
+    runs-on: x86_64-linux
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: nix shell --inputs-from . nixpkgs#bash nixpkgs#jq -c bash -euo pipefail {0}
+        run: |
+          version="v$(jq -r .version package.json)"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+  # A tag can point at a revision that never had a green run on main.
+  ci:
+    needs: [verify-tag]
+    uses: ./.forgejo/workflows/ci.yml
+
+  release:
+    name: publish the release
+    needs: [ci]
+    runs-on: x86_64-linux
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Forgejo fork rather than upstream actions/download-artifact: upstream rejects non-github.com runners.
+      - uses: https://code.forgejo.org/forgejo/download-artifact@769f970437aa3291b13f35dc23fc87967d7fb19f # v7 (upstream v4 API, GHES check disabled)
+        with:
+          name: extension
+          path: dist
+      - name: create the Forgejo release and attach the packages
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: nix shell --inputs-from . nixpkgs#bash nixpkgs#curl nixpkgs#jq -c bash -euo pipefail {0}
+        run: |
+          api="$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases"
+          id=$(curl -fsS -H "Authorization: token $TOKEN" "$api/tags/$GITHUB_REF_NAME" | jq -r .id) || true
+          if [ -z "$id" ] || [ "$id" = null ]; then
+            id=$(jq -n --arg tag "$GITHUB_REF_NAME" '{tag_name: $tag, name: $tag}' \
+              | curl -fsS -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' -d @- "$api" \
+              | jq -r .id)
+          fi
+          for f in dist/*.zip; do
+            curl -fsS -H "Authorization: token $TOKEN" -F "attachment=@$f" "$api/$id/assets?name=$(basename "$f")" > /dev/null
+          done
+      - name: submit to the Chrome Web Store and AMO
+        if: vars.STORE_SUBMIT == 'true'
+        env:
+          CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
+          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
+          CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL: ${{ secrets.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL }}
+          CHROME_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY }}
+          FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
+          FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          nix develop -c pnpm install --frozen-lockfile
+          nix develop -c pnpm exec wxt submit \
+            --chrome-api-version v2 \
+            --chrome-zip "dist/in-situ-translator-$version-chrome.zip" \
+            --firefox-extension-id in-situ-translator@natsukium \
+            --firefox-compatibility firefox,android \
+            --firefox-zip "dist/in-situ-translator-$version-firefox.zip" \
+            --firefox-sources-zip "dist/in-situ-translator-$version-sources.zip"

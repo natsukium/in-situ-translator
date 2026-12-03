@@ -1,0 +1,48 @@
+{
+  "name": "in-situ-translator",
+  "description": "Translate web pages in place while keeping layout and links intact. Runs privately in your browser or with your own server.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/natsukium/in-situ-translator.git"
+  },
+  "homepage": "https://github.com/natsukium/in-situ-translator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "dev:firefox": "wxt -b firefox",
+    "build": "wxt build",
+    "build:firefox": "wxt build -b firefox",
+    "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox",
+    "icons": "for n in 16 32 48 96 128; do resvg -w $n -h $n store/icon.svg public/icon/$n.png; done && resvg store/icon-store.svg store/icon-store.png",
+    "store:screenshots": "wxt build && node store/screenshots.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --project unit",
+    "test:browser": "vitest run --project browser",
+    "postinstall": "wxt prepare",
+    "test:mutation": "stryker run",
+    "fetch:model": "node e2e/fetch-model.ts",
+    "test:e2e": "wxt build && playwright test --project chromium",
+    "test:e2e:firefox": "wxt zip -b firefox --mode e2e && playwright test --project firefox",
+    "test:e2e:android": "wxt zip -b firefox --mode e2e && node e2e/android/emulator.ts && playwright test --project android"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@vitest/browser-playwright": "5.1.2",
+    "@webgpu/types": "^0.1.74",
+    "fast-check": "^4.11.0",
+    "happy-dom": "^21.0.4",
+    "playwright": "1.64.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.5"
+  },
+  "dependencies": {
+    "@wllama/wllama": "link:.wllama"
+  }
+}

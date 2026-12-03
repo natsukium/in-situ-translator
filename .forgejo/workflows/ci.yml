@@ -1,0 +1,71 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+# Forgejo ignores GitHub's `permissions: id-token: write`; niks3 needs the OIDC token.
+enable-openid-connect: true
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: typecheck and tests
+    runs-on: x86_64-linux
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Caches the wllama build, which takes minutes, for the jobs after this one.
+      - uses: Mic92/niks3-action@53fc4d8be8e7f3693e1a6be91eede40590b0d1d2 # v1.12.0
+        with:
+          server-url: https://niks3.natsukium.com
+      - run: nix develop -c pnpm install --frozen-lockfile
+      - run: nix develop -c pnpm typecheck
+      - run: nix develop -c pnpm test
+      - run: nix develop -c pnpm test:browser
+
+  e2e:
+    name: e2e (${{ matrix.browser }})
+    needs: [test]
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: x86_64-linux
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: nix develop -c pnpm install --frozen-lockfile
+      - run: nix develop -c pnpm ${{ matrix.browser == 'chromium' && 'test:e2e' || 'test:e2e:firefox' }}
+      # Forgejo fork rather than upstream actions/upload-artifact: upstream rejects non-github.com runners.
+      - uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # v5 (upstream v4 API, GHES check disabled)
+        if: failure()
+        with:
+          name: playwright-${{ matrix.browser }}
+          path: test-results
+          include-hidden-files: true
+          retention-days: 7
+
+  package:
+    name: package
+    needs: [test]
+    runs-on: x86_64-linux
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: nix develop -c pnpm install --frozen-lockfile
+      - run: nix develop -c pnpm zip
+      - run: nix develop -c pnpm zip:firefox
+      - uses: https://code.forgejo.org/forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # v5 (upstream v4 API, GHES check disabled)
+        with:
+          name: extension
+          path: .output/*.zip
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

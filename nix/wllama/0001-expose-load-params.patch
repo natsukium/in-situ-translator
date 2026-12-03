@@ -1,0 +1,91 @@
+diff --git a/cpp/glue.hpp b/cpp/glue.hpp
+index 1c0b84a..3d071d2 100644
+--- a/cpp/glue.hpp
++++ b/cpp/glue.hpp
+@@ -544,6 +544,7 @@ struct glue_msg_load_req
+   GLUE_FIELD_NULLABLE(int, n_keep)
+   GLUE_FIELD_NULLABLE(bool, ctx_shift)
+   GLUE_FIELD_NULLABLE(bool, cache_idle_slots)
++  GLUE_FIELD_NULLABLE(int, cache_ram_mib)
+   GLUE_FIELD_NULLABLE(int, n_cache_reuse)
+   GLUE_FIELD_NULLABLE(arr_str, lora_paths)
+   GLUE_FIELD_NULLABLE(arr_float, lora_scales)
+diff --git a/cpp/wllama-context.h b/cpp/wllama-context.h
+index f6e9b1c..b3d0855 100644
+--- a/cpp/wllama-context.h
++++ b/cpp/wllama-context.h
+@@ -1015,6 +1015,10 @@ struct wllama_context
+       params.ctx_shift = req.ctx_shift.value;
+     if (req.cache_idle_slots.not_null())
+       params.cache_idle_slots = req.cache_idle_slots.value;
++    if (req.cache_ram_mib.not_null()) {
++      params.cache_ram_mib = req.cache_ram_mib.value;
++      params.cache_ram_explicit = true;
++    }
+     if (req.n_cache_reuse.not_null())
+       params.n_cache_reuse = req.n_cache_reuse.value;
+ 
+diff --git a/src/glue/messages.ts b/src/glue/messages.ts
+index 8abb849..b5d8008 100644
+--- a/src/glue/messages.ts
++++ b/src/glue/messages.ts
+@@ -258,6 +258,11 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+         "name": "cache_idle_slots",
+         "isNullable": true
+       },
++      {
++        "type": "int",
++        "name": "cache_ram_mib",
++        "isNullable": true
++      },
+       {
+         "type": "int",
+         "name": "n_cache_reuse",
+@@ -1076,6 +1081,7 @@ export interface GlueMsgLoadReq {
+   n_keep?: number | undefined;
+   ctx_shift?: boolean | undefined;
+   cache_idle_slots?: boolean | undefined;
++  cache_ram_mib?: number | undefined;
+   n_cache_reuse?: number | undefined;
+   lora_paths?: string[] | undefined;
+   lora_scales?: number[] | undefined;
+diff --git a/src/types/types.ts b/src/types/types.ts
+index 6697f64..0ef3e46 100644
+--- a/src/types/types.ts
++++ b/src/types/types.ts
+@@ -53,6 +53,7 @@ export interface LoadModelParams {
+   cache_type_v?: 'f32' | 'f16' | 'q8_0' | 'q5_1' | 'q5_0' | 'q4_1' | 'q4_0';
+   flash_attn?: boolean; // true is auto, false is disabled
+   swa_full?: boolean;
++  n_ctx_checkpoints?: number;
+   chat_template?: string;
+   jinja?: boolean;
+   reasoning?: boolean;
+@@ -65,6 +66,7 @@ export interface LoadModelParams {
+   n_keep?: number;
+   ctx_shift?: boolean;
+   cache_idle_slots?: boolean;
++  cache_ram_mib?: number;
+   n_cache_reuse?: number;
+   lora_adapters?: {
+     path?: string; // path in the wasm file system
+diff --git a/src/wllama.ts b/src/wllama.ts
+index 339d31c..9b49963 100644
+--- a/src/wllama.ts
++++ b/src/wllama.ts
+@@ -819,6 +819,7 @@ export class Wllama {
+         kv_unified: params.kv_unified ?? true,
+         flash_attn: params.flash_attn,
+         swa_full: params.swa_full,
++        n_ctx_checkpoints: params.n_ctx_checkpoints,
+         chat_template: params.chat_template,
+         jinja: params.jinja,
+         reasoning: params.reasoning,
+@@ -831,6 +832,7 @@ export class Wllama {
+         n_keep: params.n_keep,
+         ctx_shift: params.ctx_shift,
+         cache_idle_slots: params.cache_idle_slots,
++        cache_ram_mib: params.cache_ram_mib,
+         n_cache_reuse: params.n_cache_reuse,
+         lora_paths: loraAdapters.length
+           ? loraAdapters.map((a) => a.path)

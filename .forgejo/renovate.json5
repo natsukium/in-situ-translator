@@ -1,0 +1,25 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:best-practices"],
+  timezone: "Asia/Tokyo",
+  automerge: true,
+  automergeStrategy: "squash",
+  rebaseWhen: "conflicted",
+  prConcurrentLimit: 5,
+  packageRules: [
+    {
+      matchUpdateTypes: ["major"],
+      automerge: false,
+    },
+    {
+      // Each playwright release only drives its own browser builds, and the
+      // dev shell takes them from nixpkgs: the npm version must equal
+      // pkgs.playwright-driver.version, so it moves with a nixpkgs bump.
+      matchPackageNames: ["playwright", "@playwright/test"],
+      enabled: false,
+    },
+  ],
+  nix: {
+    enabled: true,
+  },
+}

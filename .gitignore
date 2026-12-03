@@ -1,0 +1,10 @@
+node_modules/
+.output/
+.wxt/
+reports/
+.stryker-tmp/
+test-results/
+playwright-report/
+.wllama
+.claude/worktrees/
+.cache/

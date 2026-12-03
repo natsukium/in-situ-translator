@@ -1,0 +1,98 @@
+:root {
+  color-scheme: light dark;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+body.popup {
+  width: 300px;
+  margin: 0;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+body.options {
+  max-width: 640px;
+  margin: 24px auto;
+  padding: 0 16px;
+}
+
+button {
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+button.primary {
+  background: #0969da;
+  border-color: #0969da;
+  color: #fff;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+input,
+select {
+  font: inherit;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.row > button,
+.row > select {
+  flex: 1;
+  min-width: 0;
+}
+
+.check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.muted {
+  margin: 0;
+  opacity: 0.7;
+  font-size: 12px;
+}
+
+fieldset {
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 8px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+}
+
+.field input[type="url"],
+.field input[type="number"],
+.field select {
+  padding: 4px 6px;
+}
+
+progress {
+  width: 100%;
+}

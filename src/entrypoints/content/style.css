@@ -1,0 +1,8 @@
+::highlight(insitu-pending) {
+  text-decoration: underline dotted rgb(9 105 218 / 0.6);
+  text-underline-offset: 3px;
+}
+
+::highlight(insitu-hover) {
+  background-color: rgb(255 200 0 / 0.25);
+}

@@ -1,0 +1,80 @@
+const DB_NAME = "translations";
+const STORE = "entries";
+const MAX_ENTRIES = 50_000;
+
+interface Entry {
+  key: string;
+  translation: string;
+  usedAt: number;
+}
+
+let dbPromise: Promise<IDBDatabase> | undefined;
+
+function open(): Promise<IDBDatabase> {
+  dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const store = req.result.createObjectStore(STORE, { keyPath: "key" });
+      store.createIndex("usedAt", "usedAt");
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbPromise;
+}
+
+function request<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function cacheKey(parts: string[]): Promise<string> {
+  // JSON keeps the encoding injective: joining with a separator lets parts that
+  // contain it collide, and it escapes lone surrogates TextEncoder would replace.
+  const data = new TextEncoder().encode(JSON.stringify(parts));
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function cacheGet(key: string): Promise<string | undefined> {
+  const db = await open();
+  const entry = await request<Entry | undefined>(
+    db.transaction(STORE).objectStore(STORE).get(key),
+  );
+  if (!entry) return undefined;
+  entry.usedAt = Date.now();
+  db.transaction(STORE, "readwrite").objectStore(STORE).put(entry);
+  return entry.translation;
+}
+
+let writes = 0;
+
+export async function cachePut(key: string, translation: string): Promise<void> {
+  const db = await open();
+  await request(
+    db.transaction(STORE, "readwrite").objectStore(STORE).put({ key, translation, usedAt: Date.now() }),
+  );
+  if (++writes % 1000 === 0) await evict(db);
+}
+
+async function evict(db: IDBDatabase): Promise<void> {
+  const store = db.transaction(STORE, "readwrite").objectStore(STORE);
+  const excess = (await request(store.count())) - MAX_ENTRIES;
+  if (excess <= 0) return;
+  let removed = 0;
+  const cursorReq = store.index("usedAt").openCursor();
+  cursorReq.onsuccess = () => {
+    const cursor = cursorReq.result;
+    if (!cursor || removed >= excess) return;
+    cursor.delete();
+    removed++;
+    cursor.continue();
+  };
+}
+
+export async function cacheClear(): Promise<void> {
+  const db = await open();
+  await request(db.transaction(STORE, "readwrite").objectStore(STORE).clear());
+}

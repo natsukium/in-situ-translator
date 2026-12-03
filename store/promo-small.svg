@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="440" height="280" viewBox="0 0 440 280">
+  <rect width="440" height="280" fill="#0b2a4f"/>
+  <image href="icon.svg" x="40" y="76" width="128" height="128"/>
+  <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#fff">
+    <text x="192" y="128" font-size="30" font-weight="700">In Situ</text>
+    <text x="192" y="164" font-size="30" font-weight="700">Translator</text>
+    <text x="192" y="196" font-size="15" fill="#b6d4fb">Translate pages, keep the layout</text>
+  </g>
+</svg>
