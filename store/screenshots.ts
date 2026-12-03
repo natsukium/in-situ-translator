@@ -100,7 +100,7 @@ try {
   await page.bringToFront();
   await popup.setViewportSize({ width: 324, height: 400 });
   await popup.goto(`${origin}/popup.html`);
-  await popup.locator("#toggle", { hasText: "Show original" }).waitFor();
+  await popup.waitForFunction(() => document.querySelector("#toggle")?.textContent === chrome.i18n.getMessage("showOriginal"));
   const popupImage = await popup.locator("body").screenshot();
   await popup.close();
   await page.evaluate((src) => {

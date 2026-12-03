@@ -1,7 +1,10 @@
 import { browser } from "wxt/browser";
+import { localizeDocument, t } from "@/lib/i18n";
 import { unwrap, type BackgroundRequest, type Broadcast, type LocalStatus, type Reply } from "@/lib/messages";
 import type { ProfileSetting } from "@/lib/profiles";
 import { getSettings, updateSettings, type EngineMode } from "@/lib/settings";
+
+localizeDocument();
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -26,16 +29,16 @@ profile.addEventListener("change", () => void updateSettings({ profile: profile.
 
 const testResult = $("test-result");
 $("test").addEventListener("click", async () => {
-  testResult.textContent = "Connecting…";
+  testResult.textContent = t("connecting");
   try {
     const models = await ask<string[]>({ type: "server-models" });
     const selected = model.value;
     model.length = 1;
     for (const id of models) model.add(new Option(id, id));
     model.value = models.includes(selected) ? selected : "";
-    testResult.textContent = `Connected: ${models.join(", ")}`;
+    testResult.textContent = t("connected", models.join(", "));
   } catch (e) {
-    testResult.textContent = `Failed: ${e instanceof Error ? e.message : String(e)}`;
+    testResult.textContent = t("failed", e instanceof Error ? e.message : String(e));
   }
 });
 
@@ -60,14 +63,14 @@ async function refreshLocal(): Promise<void> {
   try {
     const s = await ask<LocalStatus>({ type: "local-status" });
     if (!s.webgpu) {
-      localStatus.textContent = "WebGPU is not available in this browser.";
+      localStatus.textContent = t("webgpuUnavailable");
       download.disabled = true;
     } else {
-      localStatus.textContent = s.cached ? "Downloaded and ready." : "Not downloaded.";
+      localStatus.textContent = s.cached ? t("modelReady") : t("modelNotDownloaded");
       download.disabled = s.cached;
     }
   } catch (e) {
-    localStatus.textContent = `Unavailable: ${e instanceof Error ? e.message : String(e)}`;
+    localStatus.textContent = t("unavailable", e instanceof Error ? e.message : String(e));
     download.disabled = true;
   }
 }
@@ -84,11 +87,11 @@ browser.runtime.onMessage.addListener((msg: Broadcast) => {
 download.addEventListener("click", async () => {
   download.disabled = true;
   progress.hidden = false;
-  localStatus.textContent = "Downloading…";
+  localStatus.textContent = t("downloading");
   try {
     await ask<void>({ type: "local-download" });
   } catch (e) {
-    localStatus.textContent = `Download failed: ${e instanceof Error ? e.message : String(e)}`;
+    localStatus.textContent = t("downloadFailed", e instanceof Error ? e.message : String(e));
     download.disabled = false;
     return;
   }
@@ -98,7 +101,7 @@ download.addEventListener("click", async () => {
 
 $("clear-cache").addEventListener("click", async () => {
   await ask<void>({ type: "cache-clear" });
-  $("cache-result").textContent = "Cleared.";
+  $("cache-result").textContent = t("cleared");
 });
 
 void refreshLocal();

@@ -1,5 +1,6 @@
 import { browser } from "wxt/browser";
 import { cacheClear } from "@/lib/cache";
+import { t } from "@/lib/i18n";
 import { inProcessHost, LocalEngine, offscreenHost, type LocalHost } from "@/lib/engines/local";
 import { ServerEngine } from "@/lib/engines/server";
 import {
@@ -98,10 +99,10 @@ export default defineBackground({
     const menus = browser.contextMenus;
     if (menus) {
       const items: (Parameters<typeof menus.create>[0] & { id: ContentCommand["type"] })[] = [
-        { id: "translate-selection", title: "Translate selection", contexts: ["selection"] },
-        { id: "pick-element", title: "Pick an element to translate", contexts: ["page"] },
-        { id: "translate-page", title: "Translate page", contexts: ["page"] },
-        { id: "restore", title: "Show original", contexts: ["page"] },
+        { id: "translate-selection", title: t("commandTranslateSelection"), contexts: ["selection"] },
+        { id: "pick-element", title: t("commandPickElement"), contexts: ["page"] },
+        { id: "translate-page", title: t("translatePage"), contexts: ["page"] },
+        { id: "restore", title: t("showOriginal"), contexts: ["page"] },
       ];
       browser.runtime.onInstalled.addListener(() => {
         menus.removeAll().then(() => items.forEach((item) => menus.create(item)));

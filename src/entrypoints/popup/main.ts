@@ -1,7 +1,10 @@
 import { browser } from "wxt/browser";
+import { languageName, localizeDocument, t } from "@/lib/i18n";
 import { LANGUAGES } from "@/lib/languages";
 import type { ContentCommand, ContentState } from "@/lib/messages";
 import { getSettings, updateSettings } from "@/lib/settings";
+
+localizeDocument();
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const toggle = $<HTMLButtonElement>("toggle");
@@ -15,14 +18,14 @@ async function send(cmd: ContentCommand): Promise<ContentState | undefined> {
   try {
     return (await browser.tabs.sendMessage(tab.id, cmd)) as ContentState;
   } catch {
-    status.textContent = "This page cannot be translated.";
+    status.textContent = t("pageCannotBeTranslated");
     for (const b of document.querySelectorAll("button")) b.disabled = true;
     return undefined;
   }
 }
 
 function render(state: ContentState | undefined): void {
-  toggle.textContent = state?.active ? "Show original" : "Translate page";
+  toggle.textContent = state?.active ? t("showOriginal") : t("translatePage");
 }
 
 toggle.addEventListener("click", async () => {
@@ -45,8 +48,9 @@ $("options").addEventListener("click", (e) => {
 const settings = await getSettings();
 const source = $<HTMLSelectElement>("source");
 const target = $<HTMLSelectElement>("target");
-source.add(new Option("Auto-detect", "auto"));
-for (const [code, name] of Object.entries(LANGUAGES)) {
+source.add(new Option(t("autoDetect"), "auto"));
+for (const [code, english] of Object.entries(LANGUAGES)) {
+  const name = languageName(code, english);
   source.add(new Option(name, code));
   target.add(new Option(name, code));
 }
@@ -56,7 +60,7 @@ source.addEventListener("change", () => void updateSettings({ sourceLang: source
 target.addEventListener("change", () => void updateSettings({ targetLang: target.value }));
 
 const always = $<HTMLInputElement>("always");
-$("always-label").textContent = hostname ? `Always translate ${hostname}` : "Always translate this site";
+$("always-label").textContent = hostname ? t("alwaysTranslateHost", hostname) : t("alwaysTranslateThisSite");
 always.disabled = !hostname;
 always.checked = settings.alwaysTranslate.includes(hostname);
 always.addEventListener("change", async () => {

@@ -3,23 +3,23 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>In Situ Translator</title>
+    <title data-i18n="extName">In Situ Translator</title>
     <link rel="stylesheet" href="../shared.css" />
   </head>
   <body class="popup">
-    <button id="toggle" class="primary">Translate page</button>
+    <button id="toggle" class="primary" data-i18n="translatePage">Translate page</button>
     <div class="row">
-      <button id="selection">Translate selection</button>
-      <button id="pick">Pick element</button>
+      <button id="selection" data-i18n="commandTranslateSelection">Translate selection</button>
+      <button id="pick" data-i18n="pickElement">Pick element</button>
     </div>
     <div class="row langs">
-      <select id="source" aria-label="Source language"></select>
+      <select id="source" aria-label="Source language" data-i18n-aria-label="sourceLanguage"></select>
       <span aria-hidden="true">→</span>
-      <select id="target" aria-label="Target language"></select>
+      <select id="target" aria-label="Target language" data-i18n-aria-label="targetLanguage"></select>
     </div>
     <label class="check"><input type="checkbox" id="always" /> <span id="always-label">Always translate this site</span></label>
     <p id="status" class="muted"></p>
-    <a href="#" id="options">Settings</a>
+    <a href="#" id="options" data-i18n="settings">Settings</a>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>
