@@ -3,65 +3,64 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>In Situ Translator settings</title>
+    <title data-i18n="optionsTitle">In Situ Translator settings</title>
     <meta name="manifest.open_in_tab" content="true" />
     <link rel="stylesheet" href="../shared.css" />
   </head>
   <body class="options">
-    <h1>In Situ Translator</h1>
+    <h1 data-i18n="extName">In Situ Translator</h1>
 
     <fieldset>
-      <legend>Server</legend>
+      <legend data-i18n="server">Server</legend>
       <label class="field">
-        Server URL (OpenAI-compatible)
+        <span data-i18n="serverUrl">Server URL (OpenAI-compatible)</span>
         <input type="url" id="server-url" placeholder="http://localhost:8000" />
       </label>
       <div class="row">
-        <button id="test">Test connection</button>
+        <button id="test" data-i18n="testConnection">Test connection</button>
         <span id="test-result" class="muted"></span>
       </div>
       <label class="field">
-        Model
-        <select id="model"><option value="">First model the server lists</option></select>
+        <span data-i18n="model">Model</span>
+        <select id="model"><option value="" data-i18n="firstListedModel">First model the server lists</option></select>
       </label>
       <label class="field">
-        Prompt format
+        <span data-i18n="promptFormat">Prompt format</span>
         <select id="profile">
-          <option value="auto">From the model name (PLaMo Translate, or chat)</option>
-          <option value="plamo">PLaMo Translate (/v1/completions)</option>
-          <option value="chat">Chat model (/v1/chat/completions)</option>
+          <option value="auto" data-i18n="promptFormatAuto">From the model name (PLaMo Translate, or chat)</option>
+          <option value="plamo" data-i18n="promptFormatPlamo">PLaMo Translate (/v1/completions)</option>
+          <option value="chat" data-i18n="promptFormatChat">Chat model (/v1/chat/completions)</option>
         </select>
       </label>
       <label class="field">
-        Parallel requests
+        <span data-i18n="parallelRequests">Parallel requests</span>
         <input type="number" id="concurrency" min="1" max="64" />
       </label>
     </fieldset>
 
     <fieldset>
-      <legend>Engine</legend>
-      <label class="check"><input type="radio" name="engine" value="auto" /> Server, falling back to the in-browser model</label>
-      <label class="check"><input type="radio" name="engine" value="server" /> Server only</label>
-      <label class="check"><input type="radio" name="engine" value="local" /> In-browser model only</label>
+      <legend data-i18n="engine">Engine</legend>
+      <label class="check"><input type="radio" name="engine" value="auto" /> <span data-i18n="engineAuto">Server, falling back to the in-browser model</span></label>
+      <label class="check"><input type="radio" name="engine" value="server" /> <span data-i18n="engineServer">Server only</span></label>
+      <label class="check"><input type="radio" name="engine" value="local" /> <span data-i18n="engineLocal">In-browser model only</span></label>
     </fieldset>
 
     <fieldset>
-      <legend>In-browser model (PLaMo 3 Translate 0.8B, WebGPU)</legend>
-      <p id="local-status" class="muted">Checking…</p>
+      <legend data-i18n="localModel">In-browser model (PLaMo 3 Translate 0.8B, WebGPU)</legend>
+      <p id="local-status" class="muted" data-i18n="checking">Checking…</p>
       <div class="row">
-        <button id="download">Download model (522 MiB)</button>
+        <button id="download" data-i18n="downloadModel">Download model (522 MiB)</button>
       </div>
       <progress id="download-progress" max="1" value="0" hidden></progress>
       <p class="muted">
-        The model is downloaded from Hugging Face and is subject to the
-        <a href="https://plamo.preferredai.jp/info/plamo-community-license-en" target="_blank" rel="noreferrer">PLaMo Community License</a>.
+        <span data-i18n="modelLicenseBefore">The model is downloaded from Hugging Face and is subject to the </span><a href="https://plamo.preferredai.jp/info/plamo-community-license-en" target="_blank" rel="noreferrer">PLaMo Community License</a><span data-i18n="modelLicenseAfter">.</span>
       </p>
     </fieldset>
 
     <fieldset>
-      <legend>Cache</legend>
+      <legend data-i18n="cache">Cache</legend>
       <div class="row">
-        <button id="clear-cache">Clear translation cache</button>
+        <button id="clear-cache" data-i18n="clearCache">Clear translation cache</button>
         <span id="cache-result" class="muted"></span>
       </div>
     </fieldset>

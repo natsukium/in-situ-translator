@@ -1,9 +1,149 @@
 {
-  "extName": { "message": "In Situ Translator" },
+  "extName": {
+    "message": "In Situ Translator"
+  },
   "extDescription": {
     "message": "レイアウトやリンクを崩さずWebページをその場で翻訳。ブラウザー内でのプライベート翻訳と自分の翻訳サーバーの両方に対応します。"
   },
-  "commandTogglePage": { "message": "ページを翻訳／原文に戻す" },
-  "commandTranslateSelection": { "message": "選択範囲を翻訳" },
-  "commandPickElement": { "message": "部分を選んで翻訳" }
+  "commandTogglePage": {
+    "message": "ページを翻訳／原文に戻す"
+  },
+  "commandTranslateSelection": {
+    "message": "選択範囲を翻訳"
+  },
+  "commandPickElement": {
+    "message": "部分を選んで翻訳"
+  },
+  "translatePage": {
+    "message": "ページを翻訳"
+  },
+  "showOriginal": {
+    "message": "原文を表示"
+  },
+  "pickElement": {
+    "message": "部分を選択"
+  },
+  "sourceLanguage": {
+    "message": "翻訳元の言語"
+  },
+  "targetLanguage": {
+    "message": "翻訳先の言語"
+  },
+  "autoDetect": {
+    "message": "自動検出"
+  },
+  "alwaysTranslateThisSite": {
+    "message": "このサイトを常に翻訳"
+  },
+  "alwaysTranslateHost": {
+    "message": "$1 を常に翻訳"
+  },
+  "settings": {
+    "message": "設定"
+  },
+  "someParagraphsFailed": {
+    "message": "一部の段落を翻訳できませんでした: $1"
+  },
+  "retryFailed": {
+    "message": "失敗した段落を再試行"
+  },
+  "pageCannotBeTranslated": {
+    "message": "このページは翻訳できません。"
+  },
+  "optionsTitle": {
+    "message": "In Situ Translator の設定"
+  },
+  "server": {
+    "message": "サーバー"
+  },
+  "serverUrl": {
+    "message": "サーバー URL（OpenAI 互換）"
+  },
+  "testConnection": {
+    "message": "接続を確認"
+  },
+  "model": {
+    "message": "モデル"
+  },
+  "firstListedModel": {
+    "message": "サーバーが最初に返すモデル"
+  },
+  "promptFormat": {
+    "message": "プロンプト形式"
+  },
+  "promptFormatAuto": {
+    "message": "モデル名から判定（PLaMo Translate またはチャット）"
+  },
+  "promptFormatPlamo": {
+    "message": "PLaMo Translate（/v1/completions）"
+  },
+  "promptFormatChat": {
+    "message": "チャットモデル（/v1/chat/completions）"
+  },
+  "parallelRequests": {
+    "message": "同時リクエスト数"
+  },
+  "engine": {
+    "message": "翻訳エンジン"
+  },
+  "engineAuto": {
+    "message": "サーバー（使えないときはブラウザー内モデル）"
+  },
+  "engineServer": {
+    "message": "サーバーのみ"
+  },
+  "engineLocal": {
+    "message": "ブラウザー内モデルのみ"
+  },
+  "localModel": {
+    "message": "ブラウザー内モデル（PLaMo 3 Translate 0.8B、WebGPU）"
+  },
+  "checking": {
+    "message": "確認中…"
+  },
+  "downloadModel": {
+    "message": "モデルをダウンロード（522 MiB）"
+  },
+  "modelLicenseBefore": {
+    "message": "モデルは Hugging Face からダウンロードされ、"
+  },
+  "modelLicenseAfter": {
+    "message": " が適用されます。"
+  },
+  "cache": {
+    "message": "キャッシュ"
+  },
+  "clearCache": {
+    "message": "翻訳キャッシュを消去"
+  },
+  "connecting": {
+    "message": "接続中…"
+  },
+  "connected": {
+    "message": "接続しました: $1"
+  },
+  "failed": {
+    "message": "失敗しました: $1"
+  },
+  "webgpuUnavailable": {
+    "message": "このブラウザーでは WebGPU を使用できません。"
+  },
+  "modelReady": {
+    "message": "ダウンロード済みです。"
+  },
+  "modelNotDownloaded": {
+    "message": "まだダウンロードしていません。"
+  },
+  "unavailable": {
+    "message": "使用できません: $1"
+  },
+  "downloading": {
+    "message": "ダウンロード中…"
+  },
+  "downloadFailed": {
+    "message": "ダウンロードに失敗しました: $1"
+  },
+  "cleared": {
+    "message": "消去しました。"
+  }
 }

@@ -1,9 +1,149 @@
 {
-  "extName": { "message": "In Situ Translator" },
+  "extName": {
+    "message": "In Situ Translator"
+  },
   "extDescription": {
     "message": "Translate web pages in place while keeping layout and links intact. Runs privately in your browser or with your own server."
   },
-  "commandTogglePage": { "message": "Translate page / show original" },
-  "commandTranslateSelection": { "message": "Translate selection" },
-  "commandPickElement": { "message": "Pick an element to translate" }
+  "commandTogglePage": {
+    "message": "Translate page / show original"
+  },
+  "commandTranslateSelection": {
+    "message": "Translate selection"
+  },
+  "commandPickElement": {
+    "message": "Pick an element to translate"
+  },
+  "translatePage": {
+    "message": "Translate page"
+  },
+  "showOriginal": {
+    "message": "Show original"
+  },
+  "pickElement": {
+    "message": "Pick element"
+  },
+  "sourceLanguage": {
+    "message": "Source language"
+  },
+  "targetLanguage": {
+    "message": "Target language"
+  },
+  "autoDetect": {
+    "message": "Auto-detect"
+  },
+  "alwaysTranslateThisSite": {
+    "message": "Always translate this site"
+  },
+  "alwaysTranslateHost": {
+    "message": "Always translate $1"
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "someParagraphsFailed": {
+    "message": "Some paragraphs could not be translated: $1"
+  },
+  "retryFailed": {
+    "message": "Retry failed paragraphs"
+  },
+  "pageCannotBeTranslated": {
+    "message": "This page cannot be translated."
+  },
+  "optionsTitle": {
+    "message": "In Situ Translator settings"
+  },
+  "server": {
+    "message": "Server"
+  },
+  "serverUrl": {
+    "message": "Server URL (OpenAI-compatible)"
+  },
+  "testConnection": {
+    "message": "Test connection"
+  },
+  "model": {
+    "message": "Model"
+  },
+  "firstListedModel": {
+    "message": "First model the server lists"
+  },
+  "promptFormat": {
+    "message": "Prompt format"
+  },
+  "promptFormatAuto": {
+    "message": "From the model name (PLaMo Translate, or chat)"
+  },
+  "promptFormatPlamo": {
+    "message": "PLaMo Translate (/v1/completions)"
+  },
+  "promptFormatChat": {
+    "message": "Chat model (/v1/chat/completions)"
+  },
+  "parallelRequests": {
+    "message": "Parallel requests"
+  },
+  "engine": {
+    "message": "Engine"
+  },
+  "engineAuto": {
+    "message": "Server, falling back to the in-browser model"
+  },
+  "engineServer": {
+    "message": "Server only"
+  },
+  "engineLocal": {
+    "message": "In-browser model only"
+  },
+  "localModel": {
+    "message": "In-browser model (PLaMo 3 Translate 0.8B, WebGPU)"
+  },
+  "checking": {
+    "message": "Checking…"
+  },
+  "downloadModel": {
+    "message": "Download model (522 MiB)"
+  },
+  "modelLicenseBefore": {
+    "message": "The model is downloaded from Hugging Face and is subject to the "
+  },
+  "modelLicenseAfter": {
+    "message": "."
+  },
+  "cache": {
+    "message": "Cache"
+  },
+  "clearCache": {
+    "message": "Clear translation cache"
+  },
+  "connecting": {
+    "message": "Connecting…"
+  },
+  "connected": {
+    "message": "Connected: $1"
+  },
+  "failed": {
+    "message": "Failed: $1"
+  },
+  "webgpuUnavailable": {
+    "message": "WebGPU is not available in this browser."
+  },
+  "modelReady": {
+    "message": "Downloaded and ready."
+  },
+  "modelNotDownloaded": {
+    "message": "Not downloaded."
+  },
+  "unavailable": {
+    "message": "Unavailable: $1"
+  },
+  "downloading": {
+    "message": "Downloading…"
+  },
+  "downloadFailed": {
+    "message": "Download failed: $1"
+  },
+  "cleared": {
+    "message": "Cleared."
+  }
 }
