@@ -1,0 +1,9 @@
+{
+  "extName": { "message": "In Situ Translator" },
+  "extDescription": {
+    "message": "Translate web pages in place while keeping layout and links intact. Runs privately in your browser or with your own server."
+  },
+  "commandTogglePage": { "message": "Translate page / show original" },
+  "commandTranslateSelection": { "message": "Translate selection" },
+  "commandPickElement": { "message": "Pick an element to translate" }
+}
