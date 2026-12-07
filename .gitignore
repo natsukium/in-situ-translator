@@ -8,3 +8,4 @@ playwright-report/
 .wllama
 .claude/worktrees/
 .cache/
+.vitest/
