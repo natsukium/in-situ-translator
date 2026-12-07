@@ -9,6 +9,9 @@ const DOM_TESTS = [
   "src/lib/page.property.test.ts",
 ];
 
+/** Tests that need a browser API happy-dom lacks, so they run only in real browsers. */
+const BROWSER_ONLY_TESTS = ["src/**/*.browser.test.ts"];
+
 export default defineConfig({
   // FC_NUM_RUNS=5000 pnpm test digs deeper than the default 100 cases per property.
   // Inlined so the setup file can read it inside a browser too.
@@ -24,7 +27,7 @@ export default defineConfig({
           name: "unit",
           // direnv keeps a copy of the flake source, tests included, under .direnv/flake-inputs.
           // e2e/ belongs to Playwright, .stryker-tmp/ to an interrupted mutation run, .claude/ to agent worktrees.
-          exclude: [...configDefaults.exclude, ".direnv/**", "e2e/**", ".stryker-tmp/**", ".claude/**"],
+          exclude: [...configDefaults.exclude, ".direnv/**", "e2e/**", ".stryker-tmp/**", ".claude/**", ...BROWSER_ONLY_TESTS],
         },
       },
       {
@@ -33,7 +36,7 @@ export default defineConfig({
           name: "browser",
           // Each zero-delay timer the state-machine test waits on is clamped to a few ms.
           testTimeout: process.env.FC_NUM_RUNS ? 30 * 60_000 : 60_000,
-          include: DOM_TESTS,
+          include: [...DOM_TESTS, ...BROWSER_ONLY_TESTS],
           browser: {
             enabled: true,
             headless: true,

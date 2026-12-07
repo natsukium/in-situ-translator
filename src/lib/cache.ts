@@ -1,6 +1,7 @@
 const DB_NAME = "translations";
 const STORE = "entries";
-const MAX_ENTRIES = 50_000;
+export const MAX_ENTRIES = 50_000;
+const EVICT_EVERY = 1000;
 
 interface Entry {
   key: string;
@@ -17,7 +18,11 @@ function open(): Promise<IDBDatabase> {
       const store = req.result.createObjectStore(STORE, { keyPath: "key" });
       store.createIndex("usedAt", "usedAt");
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      // Chrome's service worker rarely lives for EVICT_EVERY writes, so each start trims too.
+      void evict(req.result).catch(() => {});
+      resolve(req.result);
+    };
     req.onerror = () => reject(req.error);
   });
   return dbPromise;
@@ -56,10 +61,14 @@ export async function cachePut(key: string, translation: string): Promise<void> 
   await request(
     db.transaction(STORE, "readwrite").objectStore(STORE).put({ key, translation, usedAt: Date.now() }),
   );
-  if (++writes % 1000 === 0) await evict(db);
+  if (++writes % EVICT_EVERY === 0) await evict(db);
 }
 
 async function evict(db: IDBDatabase): Promise<void> {
+  // Counted first in a read-only transaction, which lookups need not wait behind, since the
+  // count rarely finds the cache over its limit; counted again where the deletes happen,
+  // as writes in between can change the excess.
+  if ((await request(db.transaction(STORE).objectStore(STORE).count())) <= MAX_ENTRIES) return;
   const store = db.transaction(STORE, "readwrite").objectStore(STORE);
   const excess = (await request(store.count())) - MAX_ENTRIES;
   if (excess <= 0) return;
