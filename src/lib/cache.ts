@@ -12,20 +12,29 @@ interface Entry {
 let dbPromise: Promise<IDBDatabase> | undefined;
 
 function open(): Promise<IDBDatabase> {
-  dbPromise ??= new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+  const opening: Promise<IDBDatabase> = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => {
       const store = req.result.createObjectStore(STORE, { keyPath: "key" });
       store.createIndex("usedAt", "usedAt");
     };
     req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = db.onversionchange = () => {
+        db.close();
+        if (dbPromise === opening) dbPromise = undefined;
+      };
       // Chrome's service worker rarely lives for EVICT_EVERY writes, so each start trims too.
-      void evict(req.result).catch(() => {});
-      resolve(req.result);
+      void evict(db).catch(() => {});
+      resolve(db);
     };
     req.onerror = () => reject(req.error);
+  }).catch((e: unknown) => {
+    dbPromise = undefined;
+    throw e;
   });
-  return dbPromise;
+  return (dbPromise = opening);
 }
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
