@@ -8,9 +8,12 @@ import { PageTranslator, type PageEnvironment, type PortLike, type VisibilityEnt
 
 vi.mock("wxt/browser", () => ({ browser: {} }));
 
+const JAPANESE = { sourceLang: "en", targetLang: "ja" };
+const FRENCH = { sourceLang: "en", targetLang: "fr" };
+
 /** The background as the page sees it: requests it holds and which ones the page withdrew. */
 class FakePort implements PortLike {
-  outstanding = new Map<number, { text: string; cancelRequested: boolean }>();
+  outstanding = new Map<number, { text: string; targetLang: string; cancelRequested: boolean }>();
   closed = false;
   private messageListeners: ((m: PortResponse) => void)[] = [];
   private disconnectListeners: (() => void)[] = [];
@@ -21,7 +24,7 @@ class FakePort implements PortLike {
     expect(this.closed).toBe(false);
     if (message.type === "translate") {
       expect(this.outstanding.has(message.id)).toBe(false);
-      this.outstanding.set(message.id, { text: message.text, cancelRequested: false });
+      this.outstanding.set(message.id, { text: message.text, targetLang: message.targetLang, cancelRequested: false });
     } else {
       const entry = this.outstanding.get(message.id);
       if (entry) entry.cancelRequested = true;
@@ -164,6 +167,7 @@ type Action =
   | { kind: "toggle"; pick: number; op: MutationOp }
   | { kind: "bfcache"; pick: number; op: MutationOp }
   | { kind: "retry" }
+  | { kind: "language" }
   | { kind: "flush" };
 
 const mutationOp = fc.constantFrom<MutationOp>("edit", "remove", "insert", "swap", "insertInShadow", "move");
@@ -176,6 +180,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   fc.record({ kind: fc.constant("toggle" as const), pick: fc.nat(), op: mutationOp }),
   fc.record({ kind: fc.constant("bfcache" as const), pick: fc.nat(), op: mutationOp }),
   fc.constant({ kind: "retry" as const }),
+  fc.constant({ kind: "language" as const }),
   fc.constant({ kind: "flush" as const }),
 );
 
@@ -302,12 +307,13 @@ describe("PageTranslator state machine", () => {
         attachShadows(document.body);
         const original = snapshot(document.body);
         const env = new FakeEnvironment();
-        const translator = new PageTranslator(document, env);
+        const translator = new PageTranslator(document, JAPANESE, env);
         translator.translatePage();
         await env.flush();
         let mutated = false;
         // A failed request is retried only on request; until then its text stays in the original language.
         const failed = new Set<Node>();
+        let languages = JAPANESE;
 
         for (const a of actions) {
           if (a.kind === "visible") {
@@ -345,6 +351,14 @@ describe("PageTranslator state machine", () => {
             expect(translator.stats()).toMatchObject({ tracked: 0, observed: [], watched: [] });
             expect(translator.ownership.size).toBe(0);
             translator.translatePage();
+          } else if (a.kind === "language") {
+            languages = languages === JAPANESE ? FRENCH : JAPANESE;
+            translator.setLanguages(languages);
+            // Everything is restored and asked for again, failures included.
+            failed.clear();
+            expect(translator.lastError).toBeUndefined();
+            await env.flush();
+            for (const r of env.port?.outstanding.values() ?? []) expect(r.targetLang).toBe(languages.targetLang);
           } else if (a.kind === "retry") {
             translator.retry();
             // Released failures are claimed again and settle like any other segment.
@@ -401,10 +415,32 @@ describe("PageTranslator state machine", () => {
     );
   });
 
+  it("asks again in the new language for a failed paragraph and one in flight, ignoring the old answer", async () => {
+    document.body.innerHTML = `<p>First</p><p>Second</p>`;
+    const env = new FakeEnvironment();
+    const translator = new PageTranslator(document, JAPANESE, env);
+    translator.translatePage();
+    for (const target of env.observed) env.setVisible(target, true);
+    await env.flush();
+    const old = env.port!;
+    const [failing, pending] = [...old.outstanding.keys()];
+    old.reply(failing!, "error");
+    expect(translator.lastError).toBe("boom");
+
+    translator.setLanguages(FRENCH);
+    for (const target of env.observed) env.setVisible(target, true);
+    await env.flush();
+    old.reply(pending!, "result");
+    expect(document.body.textContent).toBe("FirstSecond");
+    expect(translator.lastError).toBeUndefined();
+    const asked = [...env.port!.outstanding.values()].map((r) => `${r.targetLang}:${r.text}`);
+    expect(asked.sort()).toEqual(["fr:First", "fr:Second"]);
+  });
+
   it("retries what is left of a failed paragraph the page cut down", async () => {
     document.body.innerHTML = `<p>Read the <a href="/guide">guide</a> first.</p>`;
     const env = new FakeEnvironment();
-    const translator = new PageTranslator(document, env);
+    const translator = new PageTranslator(document, JAPANESE, env);
     translator.translatePage();
     for (const target of env.observed) env.setVisible(target, true);
     await env.flush();
@@ -425,7 +461,7 @@ describe("PageTranslator state machine", () => {
     document.body.innerHTML = `<p>Read the <a href="/guide">guide</a> first.</p>`;
     const p = document.querySelector("p")!;
     const env = new FakeEnvironment();
-    const translator = new PageTranslator(document, env);
+    const translator = new PageTranslator(document, JAPANESE, env);
     translator.translateNow(p);
     await env.flush();
     for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "error");
@@ -448,7 +484,7 @@ describe("PageTranslator state machine", () => {
     const gone = document.querySelector("p")!;
     const stays = document.querySelector("p:last-child")!;
     const env = new FakeEnvironment();
-    const translator = new PageTranslator(document, env);
+    const translator = new PageTranslator(document, JAPANESE, env);
     translator.translateNow(gone);
     translator.translateNow(stays);
     await env.flush();
@@ -465,7 +501,7 @@ describe("PageTranslator state machine", () => {
   it("sends a retried paragraph at once, even one scrolled out of view", async () => {
     document.body.innerHTML = `<p>Far away</p>`;
     const env = new FakeEnvironment();
-    const translator = new PageTranslator(document, env);
+    const translator = new PageTranslator(document, JAPANESE, env);
     translator.translatePage();
     for (const target of env.observed) env.setVisible(target, true);
     await env.flush();
@@ -488,7 +524,7 @@ describe("PageTranslator state machine", () => {
           env.tops.set(p, tops[i]!);
           env.visible.add(p);
         });
-        new PageTranslator(document, env).translatePage();
+        new PageTranslator(document, JAPANESE, env).translatePage();
         await env.flush();
         const center = env.viewportHeight() / 2;
         const distance = (i: number) => Math.abs(tops[i]! + 10 - center);

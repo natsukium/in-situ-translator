@@ -83,3 +83,15 @@ test("reports paragraphs that failed and translates them on retry", async ({ pag
   expect(await command(background, page, { type: "retry" })).toEqual({ active: true });
   await expect(page.locator("p")).toHaveText("[ja] Read the guide first.");
 });
+
+test("translates the page again when the target language changes", async ({ page, background, server }) => {
+  await configure(background, server);
+  await page.goto(server.page("/switch.html", `<p id="first">First</p>`));
+  await command(background, page, { type: "translate-page" });
+  await expect(page.locator("#first")).toHaveText("[ja] First");
+
+  await configure(background, server, { targetLang: "fr" });
+  await expect(page.locator("#first")).toHaveText("[fr] First");
+  await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", `<p id="second">Second</p>`));
+  await expect(page.locator("#second")).toHaveText("[fr] Second");
+});

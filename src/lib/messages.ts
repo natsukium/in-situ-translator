@@ -5,8 +5,11 @@ import type { Settings } from "./settings";
 
 export const TRANSLATE_PORT = "translate";
 
+export type Languages = Pick<TranslateRequest, "sourceLang" | "targetLang">;
+
 export type PortRequest =
-  | { type: "translate"; id: number; text: string; shape: PlaceholderShape; context: string }
+  /** Carries the page's languages, so a request never goes out in one the page has left. */
+  | ({ type: "translate"; id: number; text: string; shape: PlaceholderShape; context: string } & Languages)
   /** Drops the request if it is still queued; one that already started runs to completion. */
   | { type: "cancel"; id: number };
 export type PortResponse =

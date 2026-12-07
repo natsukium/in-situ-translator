@@ -10,7 +10,7 @@ import {
   type PortRequest,
   type PortResponse,
 } from "@/lib/messages";
-import { changeSettings, DEFAULT_SETTINGS, getSettings, settingsItem, type Settings } from "@/lib/settings";
+import { changeSettings, getSettings, watchSettings, type Settings } from "@/lib/settings";
 import { sendToTab } from "@/lib/tabs";
 import { Translator } from "@/lib/translator";
 
@@ -39,7 +39,7 @@ export default defineBackground({
     const ready = getSettings().then((s) => {
       if (!settings) configure(s);
     });
-    settingsItem.watch((s) => configure({ ...DEFAULT_SETTINGS, ...s }));
+    watchSettings(configure);
 
     browser.runtime.onConnect.addListener((port) => {
       if (port.name !== TRANSLATE_PORT) return;
@@ -61,7 +61,7 @@ export default defineBackground({
         try {
           await ready;
           const { translation } = await translator!.translate(
-            { text: msg.text, sourceLang: settings!.sourceLang, targetLang: settings!.targetLang, context: msg.context || undefined },
+            { text: msg.text, sourceLang: msg.sourceLang, targetLang: msg.targetLang, context: msg.context || undefined },
             controller.signal,
             AbortSignal.any([controller.signal, cancel.signal]),
             msg.shape,

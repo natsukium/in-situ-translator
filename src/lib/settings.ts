@@ -53,6 +53,10 @@ export function changeSettings(change: (current: Settings) => Partial<Settings>)
   });
 }
 
+export function watchSettings(callback: (settings: Settings) => void): void {
+  settingsItem.watch((s) => callback({ ...DEFAULT_SETTINGS, ...s }));
+}
+
 /**
  * Has the background apply `patch`. Each write replaces the whole object, so writes from two
  * pages, or two writes from one, would drop each other's change; and a popup that closes

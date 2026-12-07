@@ -1,6 +1,6 @@
 import { browser } from "wxt/browser";
 import { isIntact, Ownership } from "./dom";
-import { TRANSLATE_PORT, type PortRequest, type PortResponse } from "./messages";
+import { TRANSLATE_PORT, type Languages, type PortRequest, type PortResponse } from "./messages";
 import { blockAncestor, collectSegments, containerElement, PLACEHOLDER_MISFIT, shapeOf, type Container, type Segment } from "./segment";
 
 const PENDING_HIGHLIGHT = "insitu-pending";
@@ -93,6 +93,7 @@ export class PageTranslator {
 
   constructor(
     private readonly doc: Document,
+    private languages: Languages,
     private readonly env: PageEnvironment = browserEnvironment(doc.defaultView!),
   ) {
     if (this.highlight) CSS.highlights.set(PENDING_HIGHLIGHT, this.highlight);
@@ -124,6 +125,20 @@ export class PageTranslator {
     const range = selection.getRangeAt(0);
     const root = blockAncestor(range.commonAncestorContainer);
     if (root) this.translateNow(root, range);
+  }
+
+  /**
+   * Switches language. What is already translated, or on its way, is in the old language,
+   * so it is restored and, if the whole page was being translated, translated again.
+   */
+  setLanguages({ sourceLang, targetLang }: Languages): boolean {
+    if (sourceLang === this.languages.sourceLang && targetLang === this.languages.targetLang) return false;
+    this.languages = { sourceLang, targetLang };
+    if (!this.hasTranslations) return false;
+    const wasActive = this.active;
+    this.restore();
+    if (wasActive) this.translatePage();
+    return true;
   }
 
   /** Asks again for what failed: failed segments were released, so their blocks are collected anew. */
@@ -390,7 +405,8 @@ export class PageTranslator {
     t.request = { id, range, lazy };
     this.requests.set(id, t);
     const context = this.doc.title.replace(/\s+/g, " ").trim().slice(0, MAX_CONTEXT_LENGTH);
-    this.post({ type: "translate", id, text: t.segment.source, shape: shapeOf(t.segment), context });
+    const { sourceLang, targetLang } = this.languages;
+    this.post({ type: "translate", id, text: t.segment.source, shape: shapeOf(t.segment), context, sourceLang, targetLang });
   }
 
   private onResponse(msg: PortResponse): void {

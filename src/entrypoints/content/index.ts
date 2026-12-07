@@ -3,7 +3,7 @@ import { browser } from "wxt/browser";
 import type { ContentCommand, ContentState } from "@/lib/messages";
 import { PageTranslator } from "@/lib/page";
 import { pickElement } from "@/lib/picker";
-import { getSettings } from "@/lib/settings";
+import { DEFAULT_SETTINGS, getSettings, watchSettings, type Settings } from "@/lib/settings";
 import { OriginalTooltip } from "@/lib/tooltip";
 
 export default defineContentScript({
@@ -15,13 +15,26 @@ export default defineContentScript({
     const w = window as typeof window & { __inSituTranslator?: true };
     if (w.__inSituTranslator) return;
     w.__inSituTranslator = true;
-    const page = new PageTranslator(document);
+    const page = new PageTranslator(document, DEFAULT_SETTINGS);
+    // Listeners go in before the first await, so a command sent while the settings load
+    // still finds a receiver; it waits for them in handle().
+    // A change that lands while the first read is in flight is newer than what that read returns.
+    let changed: Settings | undefined;
+    const settings = getSettings().then((s) => {
+      if (!changed) page.setLanguages(s);
+      return changed ?? s;
+    });
     let tooltip: OriginalTooltip | undefined;
+    watchSettings((s) => {
+      changed = s;
+      if (page.setLanguages(s)) tooltip?.hide();
+    });
     const ensureTooltip = () => (tooltip ??= new OriginalTooltip(document, page.ownership));
 
     const state = (): ContentState => ({ active: page.hasTranslations, lastError: page.lastError });
 
     const handle = async (cmd: ContentCommand): Promise<ContentState> => {
+      await settings;
       switch (cmd.type) {
         case "translate-page":
           ensureTooltip();
@@ -68,8 +81,7 @@ export default defineContentScript({
     });
     addEventListener("pageshow", () => page.resume());
 
-    const settings = await getSettings();
-    if (settings.alwaysTranslate.includes(location.hostname)) {
+    if ((await settings).alwaysTranslate.includes(location.hostname)) {
       ensureTooltip();
       page.translatePage();
     }
