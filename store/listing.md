@@ -99,6 +99,10 @@ Translates the text of web pages in place, using a translation server the user c
   ```
   Runs the in-browser translation model (WebAssembly workers on WebGPU) in an offscreen document. The service worker is shut down when idle, which would unload the ~520 MiB model after every pause; the offscreen document keeps it loaded.
   ```
+- **scripting**
+  ```
+  Chrome adds content scripts only to pages loaded after the extension is installed or updated. When the user asks to translate a tab that was already open, the extension injects its own bundled content script into that tab instead of asking the user to reload it.
+  ```
 - **Host permission (<all_urls>)**
   ```
   The user can translate any page they visit, from the popup, context menu or a keyboard shortcut, and can set sites to be translated automatically. The content script must read the page's text and replace it with the translation on every site. Host access also lets the extension call the translation server at the address the user enters, which can be any host (often localhost or a LAN address).

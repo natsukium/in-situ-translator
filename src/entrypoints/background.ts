@@ -7,11 +7,11 @@ import {
   TRANSLATE_PORT,
   type BackgroundRequest,
   type ContentCommand,
-  type ContentState,
   type PortRequest,
   type PortResponse,
 } from "@/lib/messages";
 import { DEFAULT_SETTINGS, getSettings, settingsItem, type Settings } from "@/lib/settings";
+import { sendToTab } from "@/lib/tabs";
 import { Translator } from "@/lib/translator";
 
 export default defineBackground({
@@ -110,14 +110,14 @@ export default defineBackground({
       menus.onClicked.addListener((info, tab) => {
         if (tab?.id === undefined) return;
         const cmd = { type: info.menuItemId } as ContentCommand;
-        browser.tabs.sendMessage(tab.id, cmd).catch(() => {});
+        sendToTab(tab.id, cmd).catch(() => {});
       });
     }
 
     browser.commands?.onCommand.addListener(async (command, tab) => {
       const tabId = tab?.id ?? (await browser.tabs.query({ active: true, currentWindow: true }))[0]?.id;
       if (tabId === undefined) return;
-      const send = (cmd: ContentCommand) => browser.tabs.sendMessage(tabId, cmd) as Promise<ContentState>;
+      const send = (cmd: ContentCommand) => sendToTab(tabId, cmd);
       try {
         if (command === "toggle-page") {
           const state = await send({ type: "get-state" });

@@ -22,6 +22,7 @@ All locally stored data is removed when you uninstall the extension.
 - **Access to all websites**: lets the extension read and replace text on any page you choose to translate, and lets it connect to the translation server address you enter.
 - **Storage**: saves your settings, local translation cache, and downloaded translation model on your device.
 - **Context menus**: adds translation options to your browser's right-click menu.
+- **Scripting (Chrome only)**: lets the extension translate tabs that were already open when it was installed or updated, without reloading them.
 - **Offscreen documents (Chrome only)**: keeps the in-browser translation model running smoothly in the background while you browse.
 
 ## Contact

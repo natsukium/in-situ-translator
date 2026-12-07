@@ -2,6 +2,7 @@ import { browser } from "wxt/browser";
 import { LANGUAGES } from "@/lib/languages";
 import type { ContentCommand, ContentState } from "@/lib/messages";
 import { getSettings, updateSettings } from "@/lib/settings";
+import { sendToTab } from "@/lib/tabs";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const toggle = $<HTMLButtonElement>("toggle");
@@ -13,7 +14,7 @@ const hostname = tab?.url ? new URL(tab.url).hostname : "";
 async function send(cmd: ContentCommand): Promise<ContentState | undefined> {
   if (tab?.id === undefined) return undefined;
   try {
-    return (await browser.tabs.sendMessage(tab.id, cmd)) as ContentState;
+    return await sendToTab(tab.id, cmd);
   } catch {
     status.textContent = "This page cannot be translated.";
     for (const b of document.querySelectorAll("button")) b.disabled = true;

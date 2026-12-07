@@ -24,7 +24,7 @@ export default defineConfig({
     permissions: [
       "storage",
       "contextMenus",
-      ...(browser === "chrome" ? ["offscreen"] : []),
+      ...(browser === "chrome" ? ["offscreen", "scripting"] : []),
     ],
     host_permissions: ["<all_urls>"],
     commands: {

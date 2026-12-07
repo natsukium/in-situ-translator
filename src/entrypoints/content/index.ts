@@ -11,6 +11,10 @@ export default defineContentScript({
   runAt: "document_idle",
 
   async main() {
+    // Injected on demand into a tab that already had it (see sendToTab), it would answer twice.
+    const w = window as typeof window & { __inSituTranslator?: true };
+    if (w.__inSituTranslator) return;
+    w.__inSituTranslator = true;
     const page = new PageTranslator(document);
     let tooltip: OriginalTooltip | undefined;
     const ensureTooltip = () => (tooltip ??= new OriginalTooltip(document, page.ownership));
