@@ -95,3 +95,33 @@ test("translates the page again when the target language changes", async ({ page
   await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", `<p id="second">Second</p>`));
   await expect(page.locator("#second")).toHaveText("[fr] Second");
 });
+
+test("follows text a framework updates after translating it, and restores the updated original", async ({ page, background, server }) => {
+  await configure(background, server);
+  const body = `<p id="held">3 comments</p><p id="inline">Read <a href="#">3 items</a> now</p>`;
+  await page.goto(server.page("/live.html", body));
+  // Frameworks keep the text nodes they rendered and update those in place.
+  await page.evaluate(() => {
+    Object.assign(window, {
+      held: document.getElementById("held")!.firstChild,
+      inline: document.querySelector("#inline a")!.firstChild,
+    });
+  });
+  await command(background, page, { type: "translate-page" });
+  await expect(page.locator("#inline")).toHaveText("[ja] Read 3 items now");
+  const requests = server.received.length;
+
+  await page.evaluate(() => {
+    const w = window as unknown as { held: Text; inline: Text };
+    w.held.data = "5 comments";
+    w.inline.data = "5 items";
+  });
+  await expect(page.locator("#held")).toHaveText("[ja] 5 comments");
+  await expect(page.locator("#inline")).toHaveText("[ja] Read 5 items now");
+  expect(server.received.length - requests).toBe(2);
+
+  await command(background, page, { type: "restore" });
+  await expect(page.locator("#held")).toHaveText("5 comments");
+  await expect(page.locator("#inline")).toHaveText("Read 5 items now");
+  await expect(page.locator("#inline a")).toHaveAttribute("href", "#");
+});

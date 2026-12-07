@@ -1,5 +1,5 @@
 import { browser } from "wxt/browser";
-import { isIntact, Ownership } from "./dom";
+import { isIntact, Ownership, type AppliedSegment } from "./dom";
 import { TRANSLATE_PORT, type Languages, type PortRequest, type PortResponse } from "./messages";
 import { blockAncestor, collectSegments, containerElement, PLACEHOLDER_MISFIT, shapeOf, type Container, type Segment } from "./segment";
 
@@ -77,6 +77,13 @@ export class PageTranslator {
   private byTarget = new Map<Element, Set<Tracked>>();
   private visibility: VisibilityObserver;
   private mutations: MutationObserver;
+  /**
+   * Watches the original text nodes a translation took off the page. Frameworks keep
+   * references to the text nodes they rendered and update those in place, so a live value
+   * (a counter, a timestamp) changes there while the page still shows the old translation.
+   */
+  private originals: MutationObserver;
+  private originalOf = new WeakMap<Node, Segment>();
   private rescanRoots = new Set<Container>();
   private cancelRescan: (() => void) | undefined;
   /** The body and the open shadow roots under it: the only nodes the mutation observer watches. */
@@ -99,6 +106,7 @@ export class PageTranslator {
     if (this.highlight) CSS.highlights.set(PENDING_HIGHLIGHT, this.highlight);
     this.visibility = env.observeVisibility((entries) => this.onVisible(entries));
     this.mutations = new (doc.defaultView!.MutationObserver)((records) => this.onMutations(records));
+    this.originals = new (doc.defaultView!.MutationObserver)((records) => this.onOriginalsChanged(records));
   }
 
   translatePage(): void {
@@ -172,6 +180,7 @@ export class PageTranslator {
     this.port = undefined;
     this.visibility.disconnect();
     this.mutations.disconnect();
+    this.originals.disconnect();
     this.watched.clear();
     this.cancelRescan?.();
     this.cancelRescan = undefined;
@@ -329,6 +338,17 @@ export class PageTranslator {
     if (removed) this.forgetDisplaced();
   }
 
+  /** A framework updated an original text node: bring it back and translate the new text. */
+  private onOriginalsChanged(records: MutationRecord[]): void {
+    for (const record of records) {
+      const segment = this.originalOf.get(record.target);
+      const applied = segment && this.ownership.appliedOf(segment);
+      if (!applied) continue;
+      this.ownership.restore(applied);
+      if (this.active && segment.parent.isConnected) this.rescan(segment.parent);
+    }
+  }
+
   /**
    * Lets go of segments whose nodes the page removed or moved. Removed ones would leak
    * the detached DOM on infinite-scroll pages; moved ones stay claimed, so the rescan
@@ -409,6 +429,15 @@ export class PageTranslator {
     this.post({ type: "translate", id, text: t.segment.source, shape: shapeOf(t.segment), context, sourceLang, targetLang });
   }
 
+  private watchOriginals(applied: AppliedSegment): void {
+    const nodes = [...applied.segment.nodes, ...[...applied.originalChildren.values()].flat()];
+    for (const node of nodes) {
+      if (node.nodeType !== Node.TEXT_NODE || node.isConnected) continue;
+      this.originalOf.set(node, applied.segment);
+      this.originals.observe(node, { characterData: true });
+    }
+  }
+
   private onResponse(msg: PortResponse): void {
     const t = this.requests.get(msg.id);
     if (!t) return;
@@ -422,7 +451,10 @@ export class PageTranslator {
     }
     this.untrack(t);
     const outcome = msg.type === "result" ? this.ownership.apply(t.segment, msg.translation) : "failed";
-    if (outcome === "applied") return;
+    if (outcome === "applied") {
+      this.watchOriginals(this.ownership.appliedOf(t.segment)!);
+      return;
+    }
     if (outcome === "changed" || !isIntact(t.segment)) {
       // The failure was for text the page has since replaced; the new text deserves a try.
       this.drop(t);

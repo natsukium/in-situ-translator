@@ -2,8 +2,8 @@
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { PortRequest, PortResponse } from "./messages";
-import { isIntact } from "./dom";
-import { containerElement, isSkipped, isVerbatim } from "./segment";
+import { isIntact, type AppliedSegment } from "./dom";
+import { containerElement, isLeafElement, isSkipped, isVerbatim } from "./segment";
 import { PageTranslator, type PageEnvironment, type PortLike, type VisibilityEntry } from "./page";
 
 vi.mock("wxt/browser", () => ({ browser: {} }));
@@ -164,6 +164,8 @@ type Action =
   | { kind: "reply"; pick: number; type: "result" | "error" | "cancelled" }
   | { kind: "disconnect" }
   | { kind: "mutate"; pick: number; op: MutationOp }
+  /** Edits a text node the page rendered and no longer shows, as a framework that kept it would. */
+  | { kind: "editDetached"; pick: number }
   | { kind: "toggle"; pick: number; op: MutationOp }
   | { kind: "bfcache"; pick: number; op: MutationOp }
   | { kind: "retry" }
@@ -177,6 +179,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   fc.record({ kind: fc.constant("reply" as const), pick: fc.nat(), type: fc.constantFrom("result" as const, "error" as const, "cancelled" as const) }),
   fc.constant({ kind: "disconnect" as const }),
   fc.record({ kind: fc.constant("mutate" as const), pick: fc.nat(), op: mutationOp }),
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant("editDetached" as const), pick: fc.nat() }) },
   fc.record({ kind: fc.constant("toggle" as const), pick: fc.nat(), op: mutationOp }),
   fc.record({ kind: fc.constant("bfcache" as const), pick: fc.nat(), op: mutationOp }),
   fc.constant({ kind: "retry" as const }),
@@ -307,6 +310,15 @@ describe("PageTranslator state machine", () => {
         attachShadows(document.body);
         const original = snapshot(document.body);
         const env = new FakeEnvironment();
+        // Every text node the page has shown, as a framework would keep them.
+        const rendered = new Set<Text>();
+        const remember = () => {
+          for (const root of [document.body, ...allElements(document.body).flatMap((e) => (e.shadowRoot ? [e.shadowRoot] : []))]) {
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) rendered.add(n as Text);
+          }
+        };
+        remember();
         const translator = new PageTranslator(document, JAPANESE, env);
         translator.translatePage();
         await env.flush();
@@ -359,6 +371,12 @@ describe("PageTranslator state machine", () => {
             expect(translator.lastError).toBeUndefined();
             await env.flush();
             for (const r of env.port?.outstanding.values() ?? []) expect(r.targetLang).toBe(languages.targetLang);
+          } else if (a.kind === "editDetached") {
+            const text = pickFrom([...rendered].filter((n) => !n.isConnected), a.pick);
+            if (text) {
+              text.data = `${text.data}Z`;
+              mutated = true;
+            }
           } else if (a.kind === "retry") {
             translator.retry();
             // Released failures are claimed again and settle like any other segment.
@@ -382,6 +400,7 @@ describe("PageTranslator state machine", () => {
             for (const node of translator.stats().watched) expect(node.isConnected).toBe(true);
           }
           checkInvariants(env, translator);
+          remember();
         }
 
         // Let the page settle: everything visible, every request answered.
@@ -399,7 +418,16 @@ describe("PageTranslator state machine", () => {
         checkInvariants(env, translator);
         expect(translator.stats().tracked).toBe(0);
         expect(env.observed.size).toBe(0);
-        const untranslated = translatableTextNodes(document.body).filter((node) => !translator.ownership.lookup(node));
+        const untranslated: Node[] = [];
+        for (const node of translatableTextNodes(document.body)) {
+          const applied = translator.ownership.lookup(node);
+          if (!applied) {
+            untranslated.push(node);
+            continue;
+          }
+          // A translation of text the page has since updated is stale.
+          expect(originalSource(applied), "translation of outdated text").toBe(applied.segment.source);
+        }
         // Text left in the original language is reported in the popup.
         if (untranslated.length) expect(translator.lastError).toBeDefined();
         for (const node of untranslated) {
@@ -514,6 +542,28 @@ describe("PageTranslator state machine", () => {
     expect([...env.port!.outstanding.values()].map((r) => r.text)).toEqual(["Far away"]);
   });
 
+  it("translates again text that a framework updated in a node the translation took off the page", async () => {
+    document.body.innerHTML = `<p id="held">3 comments</p><p id="inline">Read <a href="/x">3 items</a> now</p>`;
+    const held = document.querySelector("#held")!.firstChild as Text;
+    const inline = document.querySelector("#inline a")!.firstChild as Text;
+    const env = new FakeEnvironment();
+    const translator = new PageTranslator(document, JAPANESE, env);
+    translator.translatePage();
+    await env.flush();
+    await answerAll(env);
+    expect(document.querySelector("#held")!.textContent).toBe("訳3 comments");
+
+    held.data = "5 comments";
+    inline.data = "5 items";
+    await env.flush();
+    expect(await answerAll(env)).toEqual(["5 comments", "Read <x0>5 items</x0> now"]);
+    expect(document.querySelector("#held")!.textContent).toBe("訳5 comments");
+    expect(document.querySelector("#inline")!.textContent).toBe("訳Read 5 items now");
+
+    translator.restore();
+    expect(document.body.innerHTML).toBe(`<p id="held">5 comments</p><p id="inline">Read <a href="/x">5 items</a> now</p>`);
+  });
+
   it("requests the visible segments nearest the middle of the viewport first", async () => {
     await fc.assert(
       fc.asyncProperty(fc.uniqueArray(fc.integer({ min: -400, max: 1200 }), { minLength: 1, maxLength: 8 }), async (tops) => {
@@ -535,3 +585,31 @@ describe("PageTranslator state machine", () => {
     );
   });
 });
+
+/** Shows every hidden target, then answers every request; returns the texts that were asked for. */
+async function answerAll(env: FakeEnvironment): Promise<string[]> {
+  for (const target of env.observed) env.setVisible(target, true);
+  await env.flush();
+  const texts = [...env.port!.outstanding.values()].map((r) => r.text).sort();
+  for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "result");
+  await env.flush();
+  return texts;
+}
+
+/** What a translated segment would restore, serialised as it was sent, from the page's current nodes. */
+function originalSource(applied: AppliedSegment): string {
+  const { elements } = applied.segment;
+  const serialize = (nodes: Node[]): string =>
+    nodes
+      .map((n) => {
+        if (n.nodeType === Node.TEXT_NODE) return (n as Text).data;
+        const el = n as Element;
+        const i = elements.indexOf(el);
+        if (i === -1) return "";
+        if (isLeafElement(el) && !isVerbatim(el)) return `<x${i}/>`;
+        const inner = isVerbatim(el) ? (el.textContent ?? "") : serialize(applied.originalChildren.get(el) ?? []);
+        return `<x${i}>${inner}</x${i}>`;
+      })
+      .join("");
+  return serialize(applied.segment.nodes).replace(/\s+/g, " ").trim();
+}
