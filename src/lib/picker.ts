@@ -1,7 +1,18 @@
 import { blockAncestor, containerElement } from "./segment";
 
-/** Lets the user click (or tap) an element; resolves with its block container, or null on Escape. */
+let picking: Promise<Element | null> | undefined;
+
+/**
+ * Lets the user click (or tap) an element; resolves with its block container, or null on Escape.
+ * A pick already in progress is shared rather than stacked under a second outline.
+ */
 export function pickElement(doc: Document): Promise<Element | null> {
+  return (picking ??= startPick(doc).finally(() => {
+    picking = undefined;
+  }));
+}
+
+function startPick(doc: Document): Promise<Element | null> {
   return new Promise((resolve) => {
     const outline = doc.createElement("insitu-picker");
     Object.assign(outline.style, {
