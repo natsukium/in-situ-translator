@@ -69,3 +69,17 @@ test("leaves a paragraph untouched when the answer's placeholders do not fit", a
   await expect.poll(() => server.received.length).toBe(2);
   await expect(page.locator("p").first()).toHaveJSProperty("innerHTML", paragraph);
 });
+
+test("reports paragraphs that failed and translates them on retry", async ({ page, background, server }) => {
+  server.answer = () => "<x9>broken";
+  await configure(background, server);
+  await page.goto(server.page("/retry.html", `<p>Read the <a href="/guide">guide</a> first.</p>`));
+  await command(background, page, { type: "translate-page" });
+  await expect
+    .poll(() => command(background, page, { type: "get-state" }))
+    .toEqual({ active: true, lastError: "the translation's placeholders do not fit the source" });
+
+  server.answer = undefined;
+  expect(await command(background, page, { type: "retry" })).toEqual({ active: true });
+  await expect(page.locator("p")).toHaveText("[ja] Read the guide first.");
+});

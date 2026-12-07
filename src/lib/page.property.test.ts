@@ -163,6 +163,7 @@ type Action =
   | { kind: "mutate"; pick: number; op: MutationOp }
   | { kind: "toggle"; pick: number; op: MutationOp }
   | { kind: "bfcache"; pick: number; op: MutationOp }
+  | { kind: "retry" }
   | { kind: "flush" };
 
 const mutationOp = fc.constantFrom<MutationOp>("edit", "remove", "insert", "swap", "insertInShadow", "move");
@@ -174,6 +175,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   fc.record({ kind: fc.constant("mutate" as const), pick: fc.nat(), op: mutationOp }),
   fc.record({ kind: fc.constant("toggle" as const), pick: fc.nat(), op: mutationOp }),
   fc.record({ kind: fc.constant("bfcache" as const), pick: fc.nat(), op: mutationOp }),
+  fc.constant({ kind: "retry" as const }),
   fc.constant({ kind: "flush" as const }),
 );
 
@@ -304,9 +306,8 @@ describe("PageTranslator state machine", () => {
         translator.translatePage();
         await env.flush();
         let mutated = false;
-        // A failed request is not retried; its text stays in the original language.
+        // A failed request is retried only on request; until then its text stays in the original language.
         const failed = new Set<Node>();
-        let errors = 0;
 
         for (const a of actions) {
           if (a.kind === "visible") {
@@ -320,10 +321,7 @@ describe("PageTranslator state machine", () => {
             const type = a.type === "cancelled" && !port!.outstanding.get(id)!.cancelRequested ? "result" : a.type;
             const segment = translator.stats().requested.get(id);
             // An error for text the page has since changed is not a failure: the new text gets its own try.
-            if (type === "error" && segment && isIntact(segment)) {
-              segment.nodes.forEach((n) => failed.add(n));
-              errors++;
-            }
+            if (type === "error" && segment && isIntact(segment)) segment.nodes.forEach((n) => failed.add(n));
             port!.reply(id, type);
           } else if (a.kind === "disconnect") {
             env.port?.dropFromBackground();
@@ -332,6 +330,8 @@ describe("PageTranslator state machine", () => {
             mutated = true;
           } else if (a.kind === "toggle") {
             translator.restore();
+            failed.clear();
+            expect(translator.lastError).toBeUndefined();
             const ports = env.ports.length;
             expect(env.port).toBeUndefined();
             expect(env.observed.size).toBe(0);
@@ -345,6 +345,11 @@ describe("PageTranslator state machine", () => {
             expect(translator.stats()).toMatchObject({ tracked: 0, observed: [], watched: [] });
             expect(translator.ownership.size).toBe(0);
             translator.translatePage();
+          } else if (a.kind === "retry") {
+            translator.retry();
+            // Released failures are claimed again and settle like any other segment.
+            failed.clear();
+            expect(translator.lastError).toBeUndefined();
           } else if (a.kind === "bfcache") {
             const before = env.port;
             const ports = env.ports.length;
@@ -380,9 +385,10 @@ describe("PageTranslator state machine", () => {
         checkInvariants(env, translator);
         expect(translator.stats().tracked).toBe(0);
         expect(env.observed.size).toBe(0);
-        expect(translator.errors).toBe(errors);
-        for (const node of translatableTextNodes(document.body)) {
-          if (translator.ownership.lookup(node)) continue;
+        const untranslated = translatableTextNodes(document.body).filter((node) => !translator.ownership.lookup(node));
+        // Text left in the original language is reported in the popup.
+        if (untranslated.length) expect(translator.lastError).toBeDefined();
+        for (const node of untranslated) {
           const exempt = [...failed].some((n) => n === node || n.contains(node));
           expect(exempt, `untranslated: ${node.textContent}`).toBe(true);
           // Released, so a later rescan or a selection can still translate it.
@@ -393,6 +399,83 @@ describe("PageTranslator state machine", () => {
         if (!mutated) expect(snapshot(document.body)).toBe(original);
       }),
     );
+  });
+
+  it("retries what is left of a failed paragraph the page cut down", async () => {
+    document.body.innerHTML = `<p>Read the <a href="/guide">guide</a> first.</p>`;
+    const env = new FakeEnvironment();
+    const translator = new PageTranslator(document, env);
+    translator.translatePage();
+    for (const target of env.observed) env.setVisible(target, true);
+    await env.flush();
+    for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "error");
+    expect(translator.lastError).toBe("boom");
+
+    document.querySelector("a")!.remove();
+    await env.flush();
+
+    translator.retry();
+    for (const target of env.observed) env.setVisible(target, true);
+    await env.flush();
+    expect([...env.port!.outstanding.values()].map((r) => r.text)).toEqual(["Read the first."]);
+    expect(translator.lastError).toBeUndefined();
+  });
+
+  it("retries the part of a failed paragraph that was not translated again another way", async () => {
+    document.body.innerHTML = `<p>Read the <a href="/guide">guide</a> first.</p>`;
+    const p = document.querySelector("p")!;
+    const env = new FakeEnvironment();
+    const translator = new PageTranslator(document, env);
+    translator.translateNow(p);
+    await env.flush();
+    for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "error");
+
+    p.insertBefore(document.createElement("div"), p.querySelector("a"));
+    const range = document.createRange();
+    range.selectNode(p.querySelector("a")!);
+    translator.translateNow(p, range);
+    await env.flush();
+
+    const before = new Set(env.port!.outstanding.keys());
+    translator.retry();
+    await env.flush();
+    const sent = [...env.port!.outstanding].filter(([id]) => !before.has(id)).map(([, r]) => r.text);
+    expect(sent).toContain("Read the");
+  });
+
+  it("does not retry a failed selection whose paragraph the page removed", async () => {
+    document.body.innerHTML = `<p>Gone soon</p><p>Stays</p>`;
+    const gone = document.querySelector("p")!;
+    const stays = document.querySelector("p:last-child")!;
+    const env = new FakeEnvironment();
+    const translator = new PageTranslator(document, env);
+    translator.translateNow(gone);
+    translator.translateNow(stays);
+    await env.flush();
+    for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "error");
+    gone.remove();
+    await env.flush();
+    expect(translator.stats().failed).toEqual([stays]);
+
+    translator.retry();
+    await env.flush();
+    expect([...env.port!.outstanding.values()].map((r) => r.text)).toEqual(["Stays"]);
+  });
+
+  it("sends a retried paragraph at once, even one scrolled out of view", async () => {
+    document.body.innerHTML = `<p>Far away</p>`;
+    const env = new FakeEnvironment();
+    const translator = new PageTranslator(document, env);
+    translator.translatePage();
+    for (const target of env.observed) env.setVisible(target, true);
+    await env.flush();
+    for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "error");
+    for (const target of [...env.visible]) env.setVisible(target, false);
+    await env.flush();
+
+    translator.retry();
+    await env.flush();
+    expect([...env.port!.outstanding.values()].map((r) => r.text)).toEqual(["Far away"]);
   });
 
   it("requests the visible segments nearest the middle of the viewport first", async () => {

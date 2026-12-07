@@ -2,7 +2,7 @@ import { cacheGet, cacheKey, cachePut } from "./cache";
 import { Limiter } from "./limiter";
 import type { EngineMode } from "./settings";
 import { EngineUnavailableError, type TranslateRequest, type TranslationEngine } from "./engines/types";
-import { fitsShape, type PlaceholderShape } from "./segment";
+import { fitsShape, PLACEHOLDER_MISFIT, type PlaceholderShape } from "./segment";
 
 const NO_PLACEHOLDERS: PlaceholderShape = { count: 0, leaves: [] };
 
@@ -84,7 +84,7 @@ export class Translator {
     const translation = await limiter.run(() => engine.translate(req, signal), queueSignal);
     // Neither cached nor shown: an empty result would blank the text on the page.
     if (!translation.trim()) throw new Error("the engine returned an empty translation");
-    if (!fitsShape(translation, shape)) throw new Error("the translation's placeholders do not fit the source");
+    if (!fitsShape(translation, shape)) throw new Error(PLACEHOLDER_MISFIT);
     await cachePut(key, translation).catch(() => {});
     return { translation, engine: kind };
   }

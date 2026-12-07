@@ -7,6 +7,7 @@ import { sendToTab } from "@/lib/tabs";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const toggle = $<HTMLButtonElement>("toggle");
 const status = $<HTMLParagraphElement>("status");
+const retry = $<HTMLButtonElement>("retry");
 
 const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
 const hostname = tab?.url ? new URL(tab.url).hostname : "";
@@ -23,7 +24,10 @@ async function send(cmd: ContentCommand): Promise<ContentState | undefined> {
 }
 
 function render(state: ContentState | undefined): void {
-  toggle.textContent = state?.active ? "Show original" : "Translate page";
+  if (!state) return;
+  toggle.textContent = state.active ? "Show original" : "Translate page";
+  retry.hidden = state.lastError === undefined;
+  status.textContent = state.lastError === undefined ? "" : `Some paragraphs could not be translated: ${state.lastError}`;
 }
 
 toggle.addEventListener("click", async () => {
@@ -32,6 +36,9 @@ toggle.addEventListener("click", async () => {
 });
 $("selection").addEventListener("click", async () => {
   render(await send({ type: "translate-selection" }));
+});
+retry.addEventListener("click", async () => {
+  render(await send({ type: "retry" }));
 });
 $("pick").addEventListener("click", async () => {
   await send({ type: "pick-element" });
@@ -65,4 +72,14 @@ always.addEventListener("change", async () => {
   if (always.checked) render(await send({ type: "translate-page" }));
 });
 
-render(await send({ type: "get-state" }));
+const refresh = async () => {
+  const state = await send({ type: "get-state" });
+  render(state);
+  return state;
+};
+// Failures arrive while the popup is open, so it keeps asking until the page stops answering.
+if (await refresh()) {
+  const timer = setInterval(async () => {
+    if (!(await refresh())) clearInterval(timer);
+  }, 1000);
+}

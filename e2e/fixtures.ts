@@ -1,7 +1,7 @@
 import path from "node:path";
 import { test as base, chromium, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import type { browser } from "wxt/browser";
-import type { ContentCommand } from "../src/lib/messages";
+import type { ContentCommand, ContentState } from "../src/lib/messages";
 import type { Settings } from "../src/lib/settings";
 import { FakeServer, useFakeServer } from "./fake-server";
 
@@ -50,15 +50,14 @@ export async function configure(background: Worker, server: FakeServer, patch: P
 }
 
 /** Sends a command to the page's content script, the way the popup and context menu do. */
-export async function command(background: Worker, page: Page, cmd: ContentCommand): Promise<void> {
-  await background.evaluate(
+export async function command(background: Worker, page: Page, cmd: ContentCommand): Promise<ContentState> {
+  return background.evaluate(
     async ({ url, cmd }) => {
       const [tab] = await chrome.tabs.query({ url });
       // The content script runs at document_idle and may not be listening yet.
       for (let attempt = 0; ; attempt++) {
         try {
-          await chrome.tabs.sendMessage(tab!.id!, cmd);
-          return;
+          return (await chrome.tabs.sendMessage(tab!.id!, cmd)) as ContentState;
         } catch (e) {
           if (attempt > 50) throw e;
           await new Promise((r) => setTimeout(r, 100));

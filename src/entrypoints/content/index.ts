@@ -19,6 +19,8 @@ export default defineContentScript({
     let tooltip: OriginalTooltip | undefined;
     const ensureTooltip = () => (tooltip ??= new OriginalTooltip(document, page.ownership));
 
+    const state = (): ContentState => ({ active: page.hasTranslations, lastError: page.lastError });
+
     const handle = async (cmd: ContentCommand): Promise<ContentState> => {
       switch (cmd.type) {
         case "translate-page":
@@ -41,16 +43,19 @@ export default defineContentScript({
           }
           break;
         }
+        case "retry":
+          page.retry();
+          break;
         case "get-state":
           break;
       }
-      return { active: page.hasTranslations };
+      return state();
     };
 
     browser.runtime.onMessage.addListener((msg: ContentCommand, _sender, sendResponse) => {
       // The picker waits for a click, so answer the popup immediately instead of after the pick.
       if (msg.type === "pick-element") {
-        sendResponse({ active: page.hasTranslations });
+        sendResponse(state());
         void handle(msg);
         return false;
       }

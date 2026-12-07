@@ -1,7 +1,7 @@
 import { browser } from "wxt/browser";
 import { isIntact, Ownership } from "./dom";
 import { TRANSLATE_PORT, type PortRequest, type PortResponse } from "./messages";
-import { blockAncestor, collectSegments, containerElement, shapeOf, type Container, type Segment } from "./segment";
+import { blockAncestor, collectSegments, containerElement, PLACEHOLDER_MISFIT, shapeOf, type Container, type Segment } from "./segment";
 
 const PENDING_HIGHLIGHT = "insitu-pending";
 const RESCAN_DELAY_MS = 250;
@@ -83,7 +83,13 @@ export class PageTranslator {
   private watched = new Set<Node>();
   private highlight = "highlights" in CSS ? new Highlight() : undefined;
   active = false;
-  errors = 0;
+  /**
+   * Blocks of segments that failed, for a retry to send again. Held weakly: no observer
+   * runs for a failed selection, so nothing would notice the page removing its block.
+   */
+  private failedBlocks = new Set<WeakRef<Container>>();
+  /** Why the last segment failed, until a retry or a restore. */
+  lastError: string | undefined;
 
   constructor(
     private readonly doc: Document,
@@ -120,8 +126,33 @@ export class PageTranslator {
     if (root) this.translateNow(root, range);
   }
 
+  /** Asks again for what failed: failed segments were released, so their blocks are collected anew. */
+  retry(): void {
+    const blocks = this.failedContainers();
+    this.clearFailures();
+    // Sent at once, wherever the block is: the reader asked for these, and one scrolled
+    // away would otherwise wait for them to come back to it.
+    for (const block of blocks) this.translateNow(block);
+  }
+
+  /** The failed blocks still on the page, each once. */
+  private failedContainers(): Container[] {
+    const blocks = new Set<Container>();
+    for (const ref of this.failedBlocks) {
+      const block = ref.deref();
+      if (block?.isConnected) blocks.add(block);
+    }
+    return [...blocks];
+  }
+
+  private clearFailures(): void {
+    this.failedBlocks.clear();
+    this.lastError = undefined;
+  }
+
   restore(): void {
     this.active = false;
+    this.clearFailures();
     this.port?.disconnect();
     this.port = undefined;
     this.visibility.disconnect();
@@ -160,12 +191,13 @@ export class PageTranslator {
   }
 
   /** Counts for tests and diagnostics. */
-  stats(): { tracked: number; requested: Map<number, Segment>; observed: Element[]; watched: Node[] } {
+  stats(): { tracked: number; requested: Map<number, Segment>; observed: Element[]; watched: Node[]; failed: Container[] } {
     return {
       tracked: this.tracked().size,
       requested: new Map([...this.requests].map(([id, t]) => [id, t.segment])),
       observed: [...this.byTarget.keys()],
       watched: [...this.watched],
+      failed: this.failedContainers(),
     };
   }
 
@@ -379,9 +411,10 @@ export class PageTranslator {
       // The failure was for text the page has since replaced; the new text deserves a try.
       this.drop(t);
     } else {
-      this.errors++;
+      this.failedBlocks.add(new WeakRef(t.segment.parent));
+      this.lastError = msg.type === "error" ? msg.message : PLACEHOLDER_MISFIT;
       this.ownership.release(t.segment);
-      console.warn("[in-situ-translator] translation failed:", msg.type === "error" ? msg.message : "placeholders do not fit the segment");
+      console.warn("[in-situ-translator] translation failed:", this.lastError);
     }
   }
 }

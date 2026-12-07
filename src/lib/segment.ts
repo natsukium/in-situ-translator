@@ -220,6 +220,8 @@ export function shapeOf(segment: Segment): PlaceholderShape {
   };
 }
 
+export const PLACEHOLDER_MISFIT = "the translation's placeholders do not fit the source";
+
 export function fitsShape(output: string, { count, leaves }: PlaceholderShape): boolean {
   const leafSet = new Set(leaves);
   return parseTranslation(output, count, (i) => leafSet.has(i)) !== null;

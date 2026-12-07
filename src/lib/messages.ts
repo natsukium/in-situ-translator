@@ -20,10 +20,13 @@ export type ContentCommand =
   | { type: "restore" }
   | { type: "translate-selection" }
   | { type: "pick-element" }
+  | { type: "retry" }
   | { type: "get-state" };
 
 export interface ContentState {
   active: boolean;
+  /** Why the last paragraph that could not be translated failed, until a retry. */
+  lastError?: string;
 }
 
 /** Requests handled by the background script. */
