@@ -1,7 +1,7 @@
 import { browser } from "wxt/browser";
 import { LANGUAGES } from "@/lib/languages";
 import type { ContentCommand, ContentState } from "@/lib/messages";
-import { getSettings, updateSettings } from "@/lib/settings";
+import { getSettings, setAlwaysTranslate, updateSettings } from "@/lib/settings";
 import { sendToTab } from "@/lib/tabs";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -61,8 +61,7 @@ $("always-label").textContent = hostname ? `Always translate ${hostname}` : "Alw
 always.disabled = !hostname;
 always.checked = settings.alwaysTranslate.includes(hostname);
 always.addEventListener("change", async () => {
-  const current = (await getSettings()).alwaysTranslate.filter((h) => h !== hostname);
-  await updateSettings({ alwaysTranslate: always.checked ? [...current, hostname] : current });
+  await setAlwaysTranslate(hostname, always.checked);
   if (always.checked) render(await send({ type: "translate-page" }));
 });
 

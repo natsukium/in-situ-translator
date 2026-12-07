@@ -1,6 +1,7 @@
 import type { TranslateRequest } from "./engines/types";
 import type { DownloadProgress, LocalStatus } from "./local/runtime";
 import type { PlaceholderShape } from "./segment";
+import type { Settings } from "./settings";
 
 export const TRANSLATE_PORT = "translate";
 
@@ -29,7 +30,9 @@ export interface ContentState {
 export type BackgroundRequest =
   | { type: "local-status" }
   | { type: "local-download" }
-  | { type: "cache-clear" };
+  | { type: "cache-clear" }
+  | { type: "settings-update"; patch: Partial<Settings> }
+  | { type: "always-translate"; hostname: string; on: boolean };
 
 /** Requests handled by the offscreen document that hosts the local model in Chrome. */
 export type OffscreenRequest = { target: "offscreen" } & (

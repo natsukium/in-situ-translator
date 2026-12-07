@@ -1,4 +1,7 @@
+import { browser } from "wxt/browser";
 import { storage } from "wxt/utils/storage";
+import { Limiter } from "./limiter";
+import { unwrap, type BackgroundRequest, type Reply } from "./messages";
 import type { ProfileSetting } from "./profiles";
 
 export type EngineMode = "auto" | "server" | "local";
@@ -35,8 +38,35 @@ export async function getSettings(): Promise<Settings> {
   return { ...DEFAULT_SETTINGS, ...(await settingsItem.getValue()) };
 }
 
+const writes = new Limiter(1);
+
+/**
+ * Applies `change` to the stored settings. Only the background calls it, so every write
+ * starts from the one before it; pages ask the background through updateSettings.
+ */
+export function changeSettings(change: (current: Settings) => Partial<Settings>): Promise<Settings> {
+  return writes.run(async () => {
+    const current = await getSettings();
+    const next = { ...current, ...change(current) };
+    await settingsItem.setValue(next);
+    return next;
+  });
+}
+
+/**
+ * Has the background apply `patch`. Each write replaces the whole object, so writes from two
+ * pages, or two writes from one, would drop each other's change; and a popup that closes
+ * before its own read and write finish would lose it, while a message is sent at once.
+ */
 export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
-  const next = { ...(await getSettings()), ...patch };
-  await settingsItem.setValue(next);
-  return next;
+  return send({ type: "settings-update", patch });
+}
+
+/** Adds `hostname` to, or removes it from, the sites translated on load. */
+export async function setAlwaysTranslate(hostname: string, on: boolean): Promise<Settings> {
+  return send({ type: "always-translate", hostname, on });
+}
+
+async function send(req: BackgroundRequest): Promise<Settings> {
+  return unwrap((await browser.runtime.sendMessage(req)) as Reply<Settings>);
 }

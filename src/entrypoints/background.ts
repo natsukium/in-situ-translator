@@ -10,7 +10,7 @@ import {
   type PortRequest,
   type PortResponse,
 } from "@/lib/messages";
-import { DEFAULT_SETTINGS, getSettings, settingsItem, type Settings } from "@/lib/settings";
+import { changeSettings, DEFAULT_SETTINGS, getSettings, settingsItem, type Settings } from "@/lib/settings";
 import { sendToTab } from "@/lib/tabs";
 import { Translator } from "@/lib/translator";
 
@@ -79,6 +79,13 @@ export default defineBackground({
     browser.runtime.onMessage.addListener((msg: BackgroundRequest & { target?: string }, _sender, sendResponse) => {
       if (msg.target) return false;
       const run = async () => {
+        if (msg.type === "settings-update") return changeSettings(() => msg.patch);
+        if (msg.type === "always-translate") {
+          return changeSettings(({ alwaysTranslate }) => {
+            const others = alwaysTranslate.filter((h) => h !== msg.hostname);
+            return { alwaysTranslate: msg.on ? [...others, msg.hostname] : others };
+          });
+        }
         await ready;
         switch (msg.type) {
           case "local-status":
