@@ -55,16 +55,19 @@ export function offscreenHost(): LocalHost {
 
   const send = async <T>(message: OffscreenRequest): Promise<T> => {
     await ensureDocument();
-    let res: Reply<T> | undefined;
+    let failure: unknown;
     // createDocument resolves before the document's module script has registered its
-    // listener, and a message sent in that window gets no reply at all.
+    // listener. A message sent in that window resolves with no reply when another extension
+    // page listens, and is rejected as having no receiver when none does.
     for (let attempt = 0; attempt < 40; attempt++) {
-      res = (await browser.runtime.sendMessage(message)) as Reply<T> | undefined;
-      if (res) break;
-      await new Promise((r) => setTimeout(r, 50));
+      if (attempt) await new Promise((r) => setTimeout(r, 50));
+      const res = (await browser.runtime.sendMessage(message).catch((e: unknown) => {
+        if (!/Receiving end does not exist/.test(String(e))) throw e;
+        failure = e;
+      })) as Reply<T> | undefined;
+      if (res) return unwrap(res);
     }
-    if (!res) throw new Error("offscreen document did not respond");
-    return unwrap(res);
+    throw new Error(`offscreen document did not respond${failure ? `: ${String(failure)}` : ""}`);
   };
 
   return {
