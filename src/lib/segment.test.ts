@@ -63,6 +63,18 @@ describe("collectSegments", () => {
     expect(collectSegments(root.querySelector("pre")!, notOwned)).toEqual([]);
   });
 
+  it("collects nothing from a block whose ancestor is a notranslate region", () => {
+    const root = render(
+      `<div class="notranslate"><p id="a">Brand</p></div><div translate="no"><section><p id="b">Name</p></section></div><div translate="no"><x-card></x-card></div>`,
+    );
+    const shadow = root.querySelector("x-card")!.attachShadow({ mode: "open" });
+    shadow.innerHTML = `<p>Inside</p>`;
+    expect(collectSegments(root.querySelector("#a")!, notOwned)).toEqual([]);
+    expect(collectSegments(root.querySelector("#b")!, notOwned)).toEqual([]);
+    expect(collectSegments(shadow.querySelector("p")!, notOwned)).toEqual([]);
+    expect(collectSegments(shadow, notOwned)).toEqual([]);
+  });
+
   it("treats an inline element wrapping a block as a container", () => {
     const root = render(`<a href="#"><div>Card title</div><span>Card body</span></a>`);
     expect(collectSegments(root, notOwned).map((s) => s.source)).toEqual([

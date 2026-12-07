@@ -81,12 +81,20 @@ const LETTER = /\p{L}/u;
 
 export function collectSegments(root: Container, isOwned: (node: Node) => boolean): Segment[] {
   const segments: Segment[] = [];
-  visitBlock(root, isOwned, segments);
+  if (!withinSkipped(root)) visitBlock(root, isOwned, segments);
   return segments;
 }
 
+function withinSkipped(root: Container): boolean {
+  for (let node: Node | null = containerElement(root); node; node = node.parentNode) {
+    if (isShadowRoot(node)) node = node.host;
+    if (node.nodeType !== Node.ELEMENT_NODE) return false;
+    if (isSkipped(node as Element)) return true;
+  }
+  return false;
+}
+
 function visitBlock(block: Container, isOwned: (node: Node) => boolean, out: Segment[]): void {
-  if (!isShadowRoot(block) && isSkipped(block)) return;
   let run: Node[] = [];
   const flush = () => {
     const segment = makeSegment(block, run);
