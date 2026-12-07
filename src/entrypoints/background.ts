@@ -103,9 +103,10 @@ export default defineBackground({
         { id: "translate-page", title: "Translate page", contexts: ["page"] },
         { id: "restore", title: "Show original", contexts: ["page"] },
       ];
-      browser.runtime.onInstalled.addListener(() => {
-        menus.removeAll().then(() => items.forEach((item) => menus.create(item)));
-      });
+      const install = () => menus.removeAll().then(() => items.forEach((item) => menus.create(item)));
+      // Firefox keeps the menus of a persistent background page only until the browser quits.
+      if (import.meta.env.FIREFOX) void install();
+      else browser.runtime.onInstalled.addListener(install);
       menus.onClicked.addListener((info, tab) => {
         if (tab?.id === undefined) return;
         const cmd = { type: info.menuItemId } as ContentCommand;
