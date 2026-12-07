@@ -30,7 +30,7 @@ Built with WXT (TypeScript), which targets Chrome (Manifest V3) and Firefox desk
 
 ### Background
 
-- **background.ts** builds the engines from settings, answers the port protocol, and handles one-shot requests from the popup and options page (model status, download, model list, clearing the cache).
+- **background.ts** builds the engines from settings, answers the port protocol, and handles one-shot requests from the popup and options page (model status, download, clearing the cache).
 - **translator.ts** (`Translator`) chooses an engine for each request. In `auto` mode it uses the server and, after an `EngineUnavailableError`, sends requests to the local engine for 30 s before trying the server again. Each engine has its own `Limiter`: the server one allows N concurrent requests, the local one allows 1 because all requests share a single GPU context. It validates every answer and every cache hit against the segment's placeholder shape before caching or returning it.
 - **engines/** implements `TranslationEngine { id(); translate(req, signal) }`. `ServerEngine` speaks HTTP. `LocalEngine` checks WebGPU and the downloaded model once, then forwards to a `LocalHost` (in-process or offscreen).
 - **profiles.ts** holds the model profiles (see below).

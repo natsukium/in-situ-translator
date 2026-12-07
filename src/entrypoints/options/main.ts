@@ -1,5 +1,6 @@
 import { browser } from "wxt/browser";
 import { unwrap, type BackgroundRequest, type Broadcast, type LocalStatus, type Reply } from "@/lib/messages";
+import { ServerEngine } from "@/lib/engines/server";
 import type { ProfileSetting } from "@/lib/profiles";
 import { getSettings, updateSettings, type EngineMode } from "@/lib/settings";
 
@@ -28,7 +29,7 @@ const testResult = $("test-result");
 $("test").addEventListener("click", async () => {
   testResult.textContent = "Connecting…";
   try {
-    const models = await ask<string[]>({ type: "server-models" });
+    const models = await new ServerEngine(serverUrl.value, "").listModels();
     const selected = model.value;
     model.length = 1;
     for (const id of models) model.add(new Option(id, id));

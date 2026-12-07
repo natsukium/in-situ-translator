@@ -85,8 +85,6 @@ export default defineBackground({
             return localHost.status();
           case "local-download":
             return localHost.download();
-          case "server-models":
-            return new ServerEngine(settings!.serverUrl, "").listModels();
           case "cache-clear":
             return cacheClear();
         }

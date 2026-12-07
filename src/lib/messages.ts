@@ -29,7 +29,6 @@ export interface ContentState {
 export type BackgroundRequest =
   | { type: "local-status" }
   | { type: "local-download" }
-  | { type: "server-models" }
   | { type: "cache-clear" };
 
 /** Requests handled by the offscreen document that hosts the local model in Chrome. */
