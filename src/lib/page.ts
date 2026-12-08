@@ -78,12 +78,12 @@ export class PageTranslator {
   private visibility: VisibilityObserver;
   private mutations: MutationObserver;
   /**
-   * Watches the original text nodes a translation took off the page. Frameworks keep
+   * Watch the original text nodes each translation took off the page. Frameworks keep
    * references to the text nodes they rendered and update those in place, so a live value
    * (a counter, a timestamp) changes there while the page still shows the old translation.
+   * One per applied translation, disconnected when the translation is let go.
    */
-  private originals: MutationObserver;
-  private originalOf = new WeakMap<Node, Segment>();
+  private originalWatchers = new Map<Segment, MutationObserver>();
   private rescanRoots = new Set<Container>();
   private cancelRescan: (() => void) | undefined;
   /** The body and the open shadow roots under it: the only nodes the mutation observer watches. */
@@ -106,7 +106,6 @@ export class PageTranslator {
     if (this.highlight) CSS.highlights.set(PENDING_HIGHLIGHT, this.highlight);
     this.visibility = env.observeVisibility((entries) => this.onVisible(entries));
     this.mutations = new (doc.defaultView!.MutationObserver)((records) => this.onMutations(records));
-    this.originals = new (doc.defaultView!.MutationObserver)((records) => this.onOriginalsChanged(records));
   }
 
   translatePage(): void {
@@ -180,7 +179,8 @@ export class PageTranslator {
     this.port = undefined;
     this.visibility.disconnect();
     this.mutations.disconnect();
-    this.originals.disconnect();
+    for (const observer of this.originalWatchers.values()) observer.disconnect();
+    this.originalWatchers.clear();
     this.watched.clear();
     this.cancelRescan?.();
     this.cancelRescan = undefined;
@@ -339,14 +339,17 @@ export class PageTranslator {
   }
 
   /** A framework updated an original text node: bring it back and translate the new text. */
-  private onOriginalsChanged(records: MutationRecord[]): void {
-    for (const record of records) {
-      const segment = this.originalOf.get(record.target);
-      const applied = segment && this.ownership.appliedOf(segment);
-      if (!applied) continue;
-      this.ownership.restore(applied);
-      if (this.active && segment.parent.isConnected) this.rescan(segment.parent);
-    }
+  private onOriginalChanged(segment: Segment): void {
+    this.unwatchOriginals(segment);
+    const applied = this.ownership.appliedOf(segment);
+    if (!applied) return;
+    this.ownership.restore(applied);
+    if (this.active && segment.parent.isConnected) this.rescan(segment.parent);
+  }
+
+  private unwatchOriginals(segment: Segment): void {
+    this.originalWatchers.get(segment)?.disconnect();
+    this.originalWatchers.delete(segment);
   }
 
   /**
@@ -364,7 +367,7 @@ export class PageTranslator {
       if (!this.active) continue;
       for (const node of nodes) if (node.isConnected) this.rescan(node);
     }
-    this.ownership.forgetDetached();
+    for (const segment of this.ownership.forgetDetached()) this.unwatchOriginals(segment);
     this.pruneWatched();
   }
 
@@ -431,11 +434,11 @@ export class PageTranslator {
 
   private watchOriginals(applied: AppliedSegment): void {
     const nodes = [...applied.segment.nodes, ...[...applied.originalChildren.values()].flat()];
-    for (const node of nodes) {
-      if (node.nodeType !== Node.TEXT_NODE || node.isConnected) continue;
-      this.originalOf.set(node, applied.segment);
-      this.originals.observe(node, { characterData: true });
-    }
+    const texts = nodes.filter((n) => n.nodeType === Node.TEXT_NODE && !n.isConnected);
+    if (!texts.length) return;
+    const observer = new (this.doc.defaultView!.MutationObserver)(() => this.onOriginalChanged(applied.segment));
+    for (const text of texts) observer.observe(text, { characterData: true });
+    this.originalWatchers.set(applied.segment, observer);
   }
 
   private onResponse(msg: PortResponse): void {

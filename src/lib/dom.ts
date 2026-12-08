@@ -114,13 +114,16 @@ export class Ownership {
   }
 
   /** Lets go of translated segments the page has removed, which nothing can restore into. */
-  forgetDetached(): void {
+  forgetDetached(): Segment[] {
+    const forgotten: Segment[] = [];
     for (const applied of [...this.applied.values()]) {
       if (applied.translated.some((n) => n.isConnected)) continue;
       for (const node of applied.translated) this.owners.delete(node);
       this.release(applied.segment);
       this.applied.delete(applied.segment);
+      forgotten.push(applied.segment);
     }
+    return forgotten;
   }
 
   restoreAll(): void {
