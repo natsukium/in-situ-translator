@@ -27,6 +27,7 @@ jobs:
           server-url: https://niks3.natsukium.com
       - run: nix develop -c pnpm install --frozen-lockfile
       - run: nix develop -c pnpm typecheck
+      - run: nix develop -c pnpm lint
       - run: nix develop -c pnpm test
       - run: nix develop -c pnpm test:browser
 

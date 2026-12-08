@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "off"
+  },
+  "jsPlugins": [
+    "eslint-plugin-i18next"
+  ],
+  "rules": {
+    "typescript/no-floating-promises": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/entrypoints/popup/**",
+        "src/entrypoints/options/**"
+      ],
+      "rules": {
+        "i18next/no-literal-string": [
+          "error",
+          {
+            "mode": "all",
+            "words": {
+              "exclude": [
+                "[0-9!-/:-@[-`{-~]+",
+                "[A-Z_-]+",
+                "[a-z][a-z-]*"
+              ]
+            },
+            "callees": {
+              "exclude": [
+                "i18n(ext)?",
+                "t",
+                "require",
+                "postMessage",
+                "getElementById",
+                "dispatch",
+                "commit",
+                "includes",
+                "indexOf",
+                "endsWith",
+                "startsWith",
+                "querySelector(All)?"
+              ]
+            },
+            "should-validate-template": true
+          }
+        ]
+      }
+    }
+  ]
+}
