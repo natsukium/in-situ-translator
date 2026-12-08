@@ -60,7 +60,20 @@ export class Firefox {
 
   async configure(server: FakeServer, patch: Partial<Settings> = {}): Promise<void> {
     const settings: Partial<Settings> = { serverUrl: server.url, engine: "server", ...patch };
-    await this.extension(async (s) => browser.storage.sync.set({ settings: s }), settings);
+    await this.extension(async (s) => {
+      // Listening in the background page, after its own listener: once this one fires, the
+      // background uses the new settings. Resolving on set() let a request reach the old server.
+      const background = (await browser.runtime.getBackgroundPage()) as unknown as { browser: typeof browser } | null;
+      const applied = new Promise<void>((resolve) => {
+        const listener = () => {
+          background!.browser.storage.onChanged.removeListener(listener);
+          resolve();
+        };
+        background!.browser.storage.onChanged.addListener(listener);
+      });
+      await browser.storage.sync.set({ settings: s });
+      await applied;
+    }, settings);
   }
 
   async goto(url: string): Promise<void> {
