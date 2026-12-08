@@ -72,7 +72,11 @@ export default defineContentScript({
         void handle(msg);
         return false;
       }
-      handle(msg).then(sendResponse);
+      // Unanswered, the sender would take this tab for one without the script and inject another.
+      handle(msg).then(sendResponse, (e: unknown) => {
+        console.error(e);
+        sendResponse(state());
+      });
       return true;
     });
 
