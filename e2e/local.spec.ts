@@ -1,7 +1,7 @@
 import type { BrowserContext, Worker } from "@playwright/test";
 import type { browser } from "wxt/browser";
 import { LOCAL_MODEL_URL } from "../src/lib/local/model";
-import { command, configure, expect, test } from "./fixtures";
+import { command, configure, expect, openOptions, test } from "./fixtures";
 import { localModel, NO_MODEL } from "./model";
 
 declare const chrome: typeof browser;
@@ -19,8 +19,7 @@ async function downloadModel(context: BrowserContext, background: Worker): Promi
   await context.route("https://huggingface.co/**", (route) =>
     route.request().url() === LOCAL_MODEL_URL ? route.fulfill({ path: MODEL! }) : route.fulfill({ status: 404 }),
   );
-  const options = await context.newPage();
-  await options.goto(`chrome-extension://${new URL(background.url()).host}/options.html`);
+  const options = await openOptions(context, background);
   const ask = (type: string) =>
     options.evaluate(async (type) => {
       const res = await chrome.runtime.sendMessage({ type });

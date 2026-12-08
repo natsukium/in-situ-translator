@@ -28,6 +28,23 @@ export const test = base.extend<{ context: BrowserContext; background: Worker; s
 
 export { expect } from "@playwright/test";
 
+/** Opens the options page once it has read the settings and listens for changes. */
+export async function openOptions(context: BrowserContext, background: Worker): Promise<Page> {
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${new URL(background.url()).host}/options.html`);
+  await options.locator("body[data-ready]").waitFor({ state: "attached" });
+  return options;
+}
+
+/** The extension's message `name` in the browser's language. */
+export function message(
+  page: Page,
+  name: Parameters<typeof chrome.i18n.getMessage>[0],
+  ...substitutions: string[]
+): Promise<string> {
+  return page.evaluate(([name, subs]) => chrome.i18n.getMessage(name, subs), [name, substitutions] as const);
+}
+
 /**
  * Points the extension at the fake server; engine "server" keeps WebGPU out of the picture.
  * The extension fills in defaults for whatever is left out.

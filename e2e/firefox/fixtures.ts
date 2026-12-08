@@ -28,15 +28,13 @@ export class Firefox {
     );
     const [pageTab, optionsTab] = await gecko.call<string[]>("GET", "/window/handles");
     const firefox = new Firefox(gecko, optionsTab!, pageTab!);
-    // The options page may still be loading, and its extension APIs with it.
+    // The options page may still be loading, and its extension APIs with it; until it is
+    // ready it would not save a change.
     for (let attempt = 0; ; attempt++) {
-      try {
-        await firefox.extension(async () => browser.runtime.id);
-        break;
-      } catch (e) {
-        if (attempt > 50) throw e;
-        await new Promise((r) => setTimeout(r, 100));
-      }
+      const ready = await firefox.extension(async () => document.body?.dataset.ready !== undefined).catch(() => false);
+      if (ready) break;
+      if (attempt > 50) throw new Error("the options page never became ready");
+      await new Promise((r) => setTimeout(r, 100));
     }
     return firefox;
   }

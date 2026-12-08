@@ -106,3 +106,5 @@ $("clear-cache").addEventListener("click", async () => {
 });
 
 void refreshLocal();
+// Tests wait for this: until then a change would not be saved.
+document.body.dataset.ready = "";
