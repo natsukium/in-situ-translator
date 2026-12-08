@@ -1,7 +1,7 @@
 import { browser } from "wxt/browser";
 import { isIntact, Ownership, type AppliedSegment } from "./dom";
 import { TRANSLATE_PORT, type Languages, type PortRequest, type PortResponse } from "./messages";
-import { blockAncestor, collectSegments, containerElement, PLACEHOLDER_MISFIT, shapeOf, type Container, type Segment } from "./segment";
+import { blockAncestor, collectSegments, containerElement, isShadowRoot, PLACEHOLDER_MISFIT, shapeOf, type Container, type Segment } from "./segment";
 
 const PENDING_HIGHLIGHT = "insitu-pending";
 const RESCAN_DELAY_MS = 250;
@@ -121,9 +121,21 @@ export class PageTranslator {
       (s) => !range || s.nodes.some((n) => range.intersectsNode(n)),
     );
     for (const segment of segments) {
+      this.watchRemovals(segment);
       this.ownership.claim(segment);
       this.send({ segment }, false);
     }
+  }
+
+  /**
+   * Watches for the page removing `segment`, so its translation is let go. Each shadow root
+   * from the segment's own up to the document is watched: removing a host reports nothing
+   * inside it, and removing a node inside it reports nothing outside.
+   */
+  private watchRemovals(segment: Segment): void {
+    let top = segment.parent.getRootNode();
+    for (; isShadowRoot(top); top = top.host.getRootNode()) this.observeRoot(top);
+    this.observeRoot(this.doc.body);
   }
 
   translateSelection(): void {
@@ -352,6 +364,7 @@ export class PageTranslator {
     for (const record of records) {
       removed ||= record.removedNodes.length > 0;
       const nodes = record.type === "childList" ? Array.from(record.addedNodes) : [record.target];
+      if (!this.active) continue;
       for (const node of nodes) {
         if (!node.isConnected || this.ownership.isInsideOwned(node)) continue;
         this.rescan(node);

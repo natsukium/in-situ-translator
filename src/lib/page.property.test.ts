@@ -600,6 +600,66 @@ describe("PageTranslator state machine", () => {
     expect(sent).toContain("Read the");
   });
 
+  it.skipIf(!gc)("lets go of a translated selection the page removed", async () => {
+    document.body.innerHTML = `<p>Gone soon</p>`;
+    const env = new FakeEnvironment();
+    const translator = startTranslator(env);
+    // In a function of its own, so no stale reference to the paragraph stays in this frame.
+    const gone = await (async () => {
+      const p = document.querySelector("p")!;
+      translator.translateNow(p);
+      await env.flush();
+      for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "result");
+      expect(p.textContent).toBe("訳Gone soon");
+      // Its own changes are delivered first, so only the removal below can let it go.
+      await env.flush();
+      p.remove();
+      await env.flush();
+      return new WeakRef<Node>(p);
+    })();
+    expect(await keptAlive([gone])).toEqual([]);
+  });
+
+  it("lets go of a translated paragraph the page removed from the shadow root of a picked host", async () => {
+    document.body.innerHTML = `<x-host></x-host>`;
+    const host = document.querySelector("x-host")!;
+    host.attachShadow({ mode: "open" }).innerHTML = `<p>Inside</p><p>Stays</p>`;
+    const env = new FakeEnvironment();
+    const translator = startTranslator(env);
+    translator.translateNow(host);
+    await env.flush();
+    for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "result");
+    // Its own changes are delivered first, so only the removal below can let it go.
+    await env.flush();
+    expect(translator.ownership.size).toBe(2);
+    host.shadowRoot!.querySelector("p")!.remove();
+    await env.flush();
+    expect(translator.ownership.size).toBe(1);
+  });
+
+  it("lets go of a translated selection in a shadow root whose host the page removed", async () => {
+    document.body.innerHTML = `<div><x-host></x-host></div>`;
+    const env = new FakeEnvironment();
+    const translator = startTranslator(env);
+    // In a function of its own, so no stale reference to the host stays in this frame.
+    const gone = await (async () => {
+      const host = document.querySelector("x-host")!;
+      host.attachShadow({ mode: "open" }).innerHTML = `<p>Inside</p>`;
+      const p = host.shadowRoot!.querySelector("p")!;
+      translator.translateNow(p);
+      await env.flush();
+      for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "result");
+      expect(p.textContent).toBe("訳Inside");
+      // Its own changes are delivered first, so only the removal below can let it go.
+      await env.flush();
+      host.remove();
+      await env.flush();
+      return new WeakRef<Node>(host);
+    })();
+    expect(translator.ownership.size).toBe(0);
+    if (gc) expect(await keptAlive([gone])).toEqual([]);
+  });
+
   it.skipIf(!gc)("lets go of a failed paragraph the page removed", async () => {
     document.body.innerHTML = `<p>Gone soon</p>`;
     const env = new FakeEnvironment();
