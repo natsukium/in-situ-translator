@@ -25,6 +25,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
+          // Lets the state-machine test check that what the page removed can be collected.
+          execArgv: ["--expose-gc"],
           // direnv keeps a copy of the flake source, tests included, under .direnv/flake-inputs.
           // e2e/ belongs to Playwright, .stryker-tmp/ to an interrupted mutation run, .claude/ to agent worktrees.
           exclude: [...configDefaults.exclude, ".direnv/**", "e2e/**", ".stryker-tmp/**", ".claude/**", ...BROWSER_ONLY_TESTS],

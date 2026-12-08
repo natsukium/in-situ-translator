@@ -113,6 +113,11 @@ export class Ownership {
     return this.applied.get(segment);
   }
 
+  /** Every translation still applied. */
+  appliedSegments(): AppliedSegment[] {
+    return [...this.applied.values()];
+  }
+
   /** Lets go of translated segments the page has removed, which nothing can restore into. */
   forgetDetached(): Segment[] {
     const forgotten: Segment[] = [];

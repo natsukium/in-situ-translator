@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import fc from "fast-check";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PortRequest, PortResponse } from "./messages";
 import { isIntact, type AppliedSegment } from "./dom";
 import { containerElement, isLeafElement, isSkipped, isVerbatim } from "./segment";
@@ -57,9 +57,10 @@ class FakePort implements PortLike {
 class FakeEnvironment implements PageEnvironment {
   ports: FakePort[] = [];
   observed = new Set<Element>();
-  visible = new Set<Element>();
+  /** Held weakly, as an IntersectionObserver keeps nothing alive the page has removed. */
+  visible = new WeakSet<Element>();
   /** Vertical position reported for each target; 0 unless a test places it. */
-  tops = new Map<Element, number>();
+  tops = new WeakMap<Element, number>();
   private queue: VisibilityEntry[] = [];
   private callback: ((entries: VisibilityEntry[]) => void) | undefined;
   private timers: (() => void)[] = [];
@@ -192,6 +193,57 @@ function pickFrom<T>(items: Iterable<T>, pick: number): T | undefined {
   return list.length ? list[pick % list.length] : undefined;
 }
 
+/**
+ * Translators not yet stopped. All share one document, so one left running by a test that
+ * failed midway, or by a failing run fast-check shrinks, would act on the next one's page.
+ */
+const running = new Set<PageTranslator>();
+
+function startTranslator(env: FakeEnvironment): PageTranslator {
+  const translator = new PageTranslator(document, JAPANESE, env);
+  running.add(translator);
+  return translator;
+}
+
+function stopTranslators(): void {
+  for (const translator of running) translator.restore();
+  running.clear();
+}
+
+afterEach(stopTranslators);
+
+/** Collects garbage where the runtime allows it (`--expose-gc`); the unit tests run so. */
+const gc = (globalThis as { gc?: () => void }).gc;
+
+/**
+ * Those of `refs` still alive, off the page, once garbage is collected. What is released
+ * only as pending tasks finish needs a few rounds, and a WeakRef keeps its target alive
+ * until the current task ends.
+ */
+async function keptAlive(refs: WeakRef<Node>[]): Promise<WeakRef<Node>[]> {
+  let kept = refs;
+  for (let pass = 0; pass < 10 && kept.length; pass++) {
+    await new Promise((r) => setTimeout(r, 0));
+    gc!();
+    kept = kept.filter((ref) => ref.deref()?.isConnected === false);
+  }
+  return kept;
+}
+
+/**
+ * Those of `removed` outside what the translations on the page keep. A function of its own,
+ * so the nodes it looks at are not left in the caller's frame while garbage is collected.
+ */
+function notHeldByTranslations(removed: WeakRef<Node>[], translator: PageTranslator): WeakRef<Node>[] {
+  const held = translator.ownership
+    .appliedSegments()
+    .flatMap((a) => [a.segment.parent, ...a.segment.nodes, ...[...a.originalChildren.values()].flat()]);
+  return removed.filter((ref) => {
+    const node = ref.deref();
+    return node && !held.some((n) => composedContains(n, node));
+  });
+}
+
 /** `contains` that also looks through shadow roots to their hosts. */
 function composedContains(ancestor: Node, node: Node): boolean {
   for (let n: Node | null = node; n; n = n.parentNode ?? (n as ShadowRoot).host ?? null) {
@@ -225,7 +277,8 @@ function snapshot(root: Element | ShadowRoot): string {
   return root.innerHTML + allElements(root).map((el) => (el.shadowRoot ? `[${snapshot(el.shadowRoot)}]` : "")).join("");
 }
 
-function mutate(doc: Document, pick: number, op: MutationOp): void {
+/** Changes the page as `op` says; returns the node it took off the page, if any. */
+function mutate(doc: Document, pick: number, op: MutationOp): Node | undefined {
   const elements = allElements(doc.body);
   const el = pickFrom(elements, pick);
   if (op === "insertInShadow") {
@@ -254,11 +307,14 @@ function mutate(doc: Document, pick: number, op: MutationOp): void {
     destination?.append(node);
   } else if (op === "remove") {
     el.remove();
+    return el;
   } else {
     const replacement = doc.createElement("em");
     replacement.append(...el.childNodes);
     el.replaceWith(replacement);
+    return el;
   }
+  return undefined;
 }
 
 function insideSkipped(el: Element | null, root: Element | ShadowRoot): boolean {
@@ -306,135 +362,172 @@ describe("PageTranslator state machine", () => {
   it("keeps its bookkeeping consistent, leaks nothing, and translates everything once the page settles", async () => {
     await fc.assert(
       fc.asyncProperty(page, fc.array(action, { maxLength: 30 }), async (html, actions) => {
-        document.body.innerHTML = html;
-        attachShadows(document.body);
-        const original = snapshot(document.body);
-        const env = new FakeEnvironment();
-        // Every text node the page has shown, as a framework would keep them.
-        const rendered = new Set<Text>();
-        const remember = () => {
-          for (const root of [document.body, ...allElements(document.body).flatMap((e) => (e.shadowRoot ? [e.shadowRoot] : []))]) {
-            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-            for (let n = walker.nextNode(); n; n = walker.nextNode()) rendered.add(n as Text);
-          }
-        };
-        remember();
-        const translator = new PageTranslator(document, JAPANESE, env);
-        translator.translatePage();
-        await env.flush();
-        let mutated = false;
-        // A failed request is retried only on request; until then its text stays in the original language.
-        const failed = new Set<Node>();
-        let languages = JAPANESE;
-
-        for (const a of actions) {
-          if (a.kind === "visible") {
-            // Scrolling changes what is on screen: show a hidden element or hide a shown one.
-            const target = pickFrom([...env.observed].filter((t) => env.visible.has(t) !== a.value), a.pick);
-            if (target) env.setVisible(target, a.value);
-          } else if (a.kind === "reply") {
-            const port = env.port;
-            const id = port && pickFrom(port.outstanding.keys(), a.pick);
-            if (id === undefined) continue;
-            const type = a.type === "cancelled" && !port!.outstanding.get(id)!.cancelRequested ? "result" : a.type;
-            const segment = translator.stats().requested.get(id);
-            // An error for text the page has since changed is not a failure: the new text gets its own try.
-            if (type === "error" && segment && isIntact(segment)) segment.nodes.forEach((n) => failed.add(n));
-            port!.reply(id, type);
-          } else if (a.kind === "disconnect") {
-            env.port?.dropFromBackground();
-          } else if (a.kind === "mutate") {
-            mutate(document, a.pick, a.op);
-            mutated = true;
-          } else if (a.kind === "toggle") {
-            translator.restore();
-            failed.clear();
-            expect(translator.lastError).toBeUndefined();
-            const ports = env.ports.length;
-            expect(env.port).toBeUndefined();
-            expect(env.observed.size).toBe(0);
-            expect(translator.hasTranslations).toBe(false);
-            // A restored page is left alone, whatever it does meanwhile.
-            mutate(document, a.pick, a.op);
-            mutated = true;
-            await env.flush();
-            expect(env.pendingTimers).toBe(0);
-            expect(env.ports.length).toBe(ports);
-            expect(translator.stats()).toMatchObject({ tracked: 0, observed: [], watched: [] });
-            expect(translator.ownership.size).toBe(0);
-            translator.translatePage();
-          } else if (a.kind === "language") {
-            languages = languages === JAPANESE ? FRENCH : JAPANESE;
-            translator.setLanguages(languages);
-            // Everything is restored and asked for again, failures included.
-            failed.clear();
-            expect(translator.lastError).toBeUndefined();
-            await env.flush();
-            for (const r of env.port?.outstanding.values() ?? []) expect(r.targetLang).toBe(languages.targetLang);
-          } else if (a.kind === "editDetached") {
-            const text = pickFrom([...rendered].filter((n) => !n.isConnected), a.pick);
-            if (text) {
-              text.data = `${text.data}Z`;
-              mutated = true;
+        // What the page took off itself, to check nothing keeps it alive in the end.
+        const removed: WeakRef<Node>[] = [];
+        // The run goes in a function of its own: a suspended async frame can keep stale
+        // references to nodes in its registers, which would look like leaks.
+        const { translator, mutated, original } = await (async () => {
+          stopTranslators();
+          document.body.innerHTML = html;
+          attachShadows(document.body);
+          const original = snapshot(document.body);
+          const env = new FakeEnvironment();
+          // Every text node the page has shown, as a framework would keep them. Held weakly, so
+          // the test itself keeps nothing alive that the translator should have let go of.
+          const rendered: WeakRef<Text>[] = [];
+          const seen = new WeakSet<Text>();
+          const remember = () => {
+            for (const root of [document.body, ...allElements(document.body).flatMap((e) => (e.shadowRoot ? [e.shadowRoot] : []))]) {
+              const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+              for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+                if (!seen.has(n)) rendered.push(new WeakRef(n));
+                seen.add(n);
+              }
             }
-          } else if (a.kind === "retry") {
-            translator.retry();
-            // Released failures are claimed again and settle like any other segment.
-            failed.clear();
-            expect(translator.lastError).toBeUndefined();
-          } else if (a.kind === "bfcache") {
-            const before = env.port;
-            const ports = env.ports.length;
-            translator.suspend();
-            expect(before?.closed ?? true).toBe(true);
-            // Page scripts may still change the page in their own pagehide handlers.
-            mutate(document, a.pick, a.op);
-            mutated = true;
+          };
+          const mutatePage = (pick: number, op: MutationOp) => {
+            const node = mutate(document, pick, op);
+            if (node) removed.push(new WeakRef(node));
+          };
+          remember();
+          const translator = startTranslator(env);
+          translator.translatePage();
+          await env.flush();
+          let mutated = false;
+          // A failed request is retried only on request; until then its text stays in the original language.
+          const failed = new Set<Node>();
+          let languages = JAPANESE;
+
+          for (const a of actions) {
+            if (a.kind === "visible") {
+              // Scrolling changes what is on screen: show a hidden element or hide a shown one.
+              const target = pickFrom([...env.observed].filter((t) => env.visible.has(t) !== a.value), a.pick);
+              if (target) env.setVisible(target, a.value);
+            } else if (a.kind === "reply") {
+              const port = env.port;
+              const id = port && pickFrom(port.outstanding.keys(), a.pick);
+              if (id === undefined) continue;
+              const type = a.type === "cancelled" && !port!.outstanding.get(id)!.cancelRequested ? "result" : a.type;
+              const segment = translator.stats().requested.get(id);
+              // An error for text the page has since changed is not a failure: the new text gets its own try.
+              if (type === "error" && segment && isIntact(segment)) segment.nodes.forEach((n) => failed.add(n));
+              port!.reply(id, type);
+            } else if (a.kind === "disconnect") {
+              env.port?.dropFromBackground();
+            } else if (a.kind === "mutate") {
+              mutatePage(a.pick, a.op);
+              mutated = true;
+            } else if (a.kind === "toggle") {
+              translator.restore();
+              failed.clear();
+              expect(translator.lastError).toBeUndefined();
+              const ports = env.ports.length;
+              expect(env.port).toBeUndefined();
+              expect(env.observed.size).toBe(0);
+              expect(translator.hasTranslations).toBe(false);
+              // A restored page is left alone, whatever it does meanwhile.
+              mutatePage(a.pick, a.op);
+              mutated = true;
+              await env.flush();
+              expect(env.pendingTimers).toBe(0);
+              expect(env.ports.length).toBe(ports);
+              expect(translator.stats()).toMatchObject({ tracked: 0, observed: [], watched: [] });
+              expect(translator.ownership.size).toBe(0);
+              translator.translatePage();
+            } else if (a.kind === "language") {
+              languages = languages === JAPANESE ? FRENCH : JAPANESE;
+              translator.setLanguages(languages);
+              // Everything is restored and asked for again, failures included.
+              failed.clear();
+              expect(translator.lastError).toBeUndefined();
+              await env.flush();
+              for (const r of env.port?.outstanding.values() ?? []) expect(r.targetLang).toBe(languages.targetLang);
+            } else if (a.kind === "editDetached") {
+              const text = pickFrom(
+                rendered.flatMap((ref) => {
+                  const n = ref.deref();
+                  return n && !n.isConnected ? [n] : [];
+                }),
+                a.pick,
+              );
+              if (text) {
+                text.data = `${text.data}Z`;
+                mutated = true;
+              }
+            } else if (a.kind === "retry") {
+              translator.retry();
+              // Released failures are claimed again and settle like any other segment.
+              failed.clear();
+              expect(translator.lastError).toBeUndefined();
+            } else if (a.kind === "bfcache") {
+              const before = env.port;
+              const ports = env.ports.length;
+              translator.suspend();
+              expect(before?.closed ?? true).toBe(true);
+              // Page scripts may still change the page in their own pagehide handlers.
+              mutatePage(a.pick, a.op);
+              mutated = true;
+              await env.flush();
+              expect(env.ports.length, "opened a port while in the back-forward cache").toBe(ports);
+              translator.resume();
+            } else {
+              await env.flush();
+              checkWithdrawn(env, translator);
+              for (const target of env.observed) expect(target.isConnected).toBe(true);
+              // Nothing the page removed stays reachable from the translator.
+              for (const [where, nodes] of Object.entries(translator.stats().held)) {
+                for (const node of nodes) expect(node.isConnected, `detached node held in ${where}`).toBe(true);
+              }
+            }
+            checkInvariants(env, translator);
+            remember();
+          }
+
+          // Let the page settle: everything visible, every request answered.
+          for (let round = 0; round < 50; round++) {
             await env.flush();
-            expect(env.ports.length, "opened a port while in the back-forward cache").toBe(ports);
-            translator.resume();
-          } else {
+            for (const target of env.observed) env.setVisible(target, true);
             await env.flush();
-            checkWithdrawn(env, translator);
-            for (const target of env.observed) expect(target.isConnected).toBe(true);
-            for (const node of translator.stats().watched) expect(node.isConnected).toBe(true);
+            const port = env.port;
+            if (!port || port.outstanding.size === 0) {
+              if (env.observed.size === 0) break;
+              continue;
+            }
+            for (const id of [...port.outstanding.keys()]) port.reply(id, "result");
           }
           checkInvariants(env, translator);
-          remember();
-        }
+          for (const [where, nodes] of Object.entries(translator.stats().held)) {
+            for (const node of nodes) expect(node.isConnected, `detached node held in ${where}`).toBe(true);
+          }
+          expect(translator.stats().tracked).toBe(0);
+          expect(env.observed.size).toBe(0);
+          const untranslated: Node[] = [];
+          for (const node of translatableTextNodes(document.body)) {
+            const applied = translator.ownership.lookup(node);
+            if (!applied) {
+              untranslated.push(node);
+              continue;
+            }
+            // A translation of text the page has since updated is stale.
+            expect(originalSource(applied), "translation of outdated text").toBe(applied.segment.source);
+          }
+          // Text left in the original language is reported in the popup.
+          if (untranslated.length) expect(translator.lastError).toBeDefined();
+          for (const node of untranslated) {
+            const exempt = [...failed].some((n) => n === node || n.contains(node));
+            expect(exempt, `untranslated: ${node.textContent}`).toBe(true);
+            // Released, so a later rescan or a selection can still translate it.
+            expect(translator.ownership.isOwned(node), `still claimed: ${node.textContent}`).toBe(false);
+          }
+          return { translator, mutated, original };
+        })();
 
-        // Let the page settle: everything visible, every request answered.
-        for (let round = 0; round < 50; round++) {
-          await env.flush();
-          for (const target of env.observed) env.setVisible(target, true);
-          await env.flush();
-          const port = env.port;
-          if (!port || port.outstanding.size === 0) {
-            if (env.observed.size === 0) break;
-            continue;
-          }
-          for (const id of [...port.outstanding.keys()]) port.reply(id, "result");
-        }
-        checkInvariants(env, translator);
-        expect(translator.stats().tracked).toBe(0);
-        expect(env.observed.size).toBe(0);
-        const untranslated: Node[] = [];
-        for (const node of translatableTextNodes(document.body)) {
-          const applied = translator.ownership.lookup(node);
-          if (!applied) {
-            untranslated.push(node);
-            continue;
-          }
-          // A translation of text the page has since updated is stale.
-          expect(originalSource(applied), "translation of outdated text").toBe(applied.segment.source);
-        }
-        // Text left in the original language is reported in the popup.
-        if (untranslated.length) expect(translator.lastError).toBeDefined();
-        for (const node of untranslated) {
-          const exempt = [...failed].some((n) => n === node || n.contains(node));
-          expect(exempt, `untranslated: ${node.textContent}`).toBe(true);
-          // Released, so a later rescan or a selection can still translate it.
-          expect(translator.ownership.isOwned(node), `still claimed: ${node.textContent}`).toBe(false);
+        // Only where the runtime lets a test collect garbage (`--expose-gc`). A translation
+        // on the page keeps its block and the originals it replaced, even ones the page has
+        // since removed, to put them back on restore.
+        if (gc) {
+          const leaked = await keptAlive(notHeldByTranslations(removed, translator));
+          expect(leaked.map((ref) => ref.deref()?.textContent), "kept alive after the page removed them").toEqual([]);
         }
 
         translator.restore();
@@ -446,7 +539,7 @@ describe("PageTranslator state machine", () => {
   it("asks again in the new language for a failed paragraph and one in flight, ignoring the old answer", async () => {
     document.body.innerHTML = `<p>First</p><p>Second</p>`;
     const env = new FakeEnvironment();
-    const translator = new PageTranslator(document, JAPANESE, env);
+    const translator = startTranslator(env);
     translator.translatePage();
     for (const target of env.observed) env.setVisible(target, true);
     await env.flush();
@@ -468,7 +561,7 @@ describe("PageTranslator state machine", () => {
   it("retries what is left of a failed paragraph the page cut down", async () => {
     document.body.innerHTML = `<p>Read the <a href="/guide">guide</a> first.</p>`;
     const env = new FakeEnvironment();
-    const translator = new PageTranslator(document, JAPANESE, env);
+    const translator = startTranslator(env);
     translator.translatePage();
     for (const target of env.observed) env.setVisible(target, true);
     await env.flush();
@@ -489,7 +582,7 @@ describe("PageTranslator state machine", () => {
     document.body.innerHTML = `<p>Read the <a href="/guide">guide</a> first.</p>`;
     const p = document.querySelector("p")!;
     const env = new FakeEnvironment();
-    const translator = new PageTranslator(document, JAPANESE, env);
+    const translator = startTranslator(env);
     translator.translateNow(p);
     await env.flush();
     for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "error");
@@ -507,12 +600,30 @@ describe("PageTranslator state machine", () => {
     expect(sent).toContain("Read the");
   });
 
+  it.skipIf(!gc)("lets go of a failed paragraph the page removed", async () => {
+    document.body.innerHTML = `<p>Gone soon</p>`;
+    const env = new FakeEnvironment();
+    const translator = startTranslator(env);
+    // In a function of its own, so no stale reference to the paragraph stays in this frame.
+    const gone = await (async () => {
+      const p = document.querySelector("p")!;
+      translator.translateNow(p);
+      await env.flush();
+      for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "error");
+      p.remove();
+      await env.flush();
+      return new WeakRef<Node>(p);
+    })();
+    expect(await keptAlive([gone])).toEqual([]);
+    expect(translator.lastError).toBe("boom");
+  });
+
   it("does not retry a failed selection whose paragraph the page removed", async () => {
     document.body.innerHTML = `<p>Gone soon</p><p>Stays</p>`;
     const gone = document.querySelector("p")!;
     const stays = document.querySelector("p:last-child")!;
     const env = new FakeEnvironment();
-    const translator = new PageTranslator(document, JAPANESE, env);
+    const translator = startTranslator(env);
     translator.translateNow(gone);
     translator.translateNow(stays);
     await env.flush();
@@ -529,12 +640,12 @@ describe("PageTranslator state machine", () => {
   it("sends a retried paragraph at once, even one scrolled out of view", async () => {
     document.body.innerHTML = `<p>Far away</p>`;
     const env = new FakeEnvironment();
-    const translator = new PageTranslator(document, JAPANESE, env);
+    const translator = startTranslator(env);
     translator.translatePage();
     for (const target of env.observed) env.setVisible(target, true);
     await env.flush();
     for (const id of [...env.port!.outstanding.keys()]) env.port!.reply(id, "error");
-    for (const target of [...env.visible]) env.setVisible(target, false);
+    env.setVisible(document.querySelector("p")!, false);
     await env.flush();
 
     translator.retry();
@@ -547,7 +658,7 @@ describe("PageTranslator state machine", () => {
     const held = document.querySelector("#held")!.firstChild as Text;
     const inline = document.querySelector("#inline a")!.firstChild as Text;
     const env = new FakeEnvironment();
-    const translator = new PageTranslator(document, JAPANESE, env);
+    const translator = startTranslator(env);
     translator.translatePage();
     await env.flush();
     await answerAll(env);
@@ -574,7 +685,7 @@ describe("PageTranslator state machine", () => {
           env.tops.set(p, tops[i]!);
           env.visible.add(p);
         });
-        new PageTranslator(document, JAPANESE, env).translatePage();
+        startTranslator(env).translatePage();
         await env.flush();
         const center = env.viewportHeight() / 2;
         const distance = (i: number) => Math.abs(tops[i]! + 10 - center);

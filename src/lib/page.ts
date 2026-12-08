@@ -214,14 +214,36 @@ export class PageTranslator {
     return this.active || this.requests.size > 0 || this.ownership.size > 0;
   }
 
-  /** Counts for tests and diagnostics. */
-  stats(): { tracked: number; requested: Map<number, Segment>; observed: Element[]; watched: Node[]; failed: Container[] } {
+  /**
+   * Counts for tests and diagnostics. `held` lists, by where, the page's nodes kept outside
+   * the originals a translation replaced; each is meant to be on the page, as one the page
+   * removed would keep its detached subtree alive.
+   */
+  stats(): {
+    tracked: number;
+    requested: Map<number, Segment>;
+    observed: Element[];
+    watched: Node[];
+    failed: Container[];
+    held: Record<string, Node[]>;
+  } {
+    const observed = [...this.byTarget.keys()];
+    const watched = [...this.watched];
     return {
       tracked: this.tracked().size,
       requested: new Map([...this.requests].map(([id, t]) => [id, t.segment])),
-      observed: [...this.byTarget.keys()],
-      watched: [...this.watched],
+      observed,
+      watched,
       failed: this.failedContainers(),
+      held: {
+        tracked: [...this.tracked()].flatMap((t) => [t.segment.parent, ...t.segment.nodes]),
+        observed,
+        watched,
+        rescanRoots: [...this.rescanRoots],
+        highlighted: [...(this.highlight ?? [])].flatMap((r) => [(r as Range).startContainer, (r as Range).endContainer]),
+        // A translation is let go once none of it is on the page.
+        applied: this.ownership.appliedSegments().flatMap((a) => (a.translated.some((n) => n.isConnected) ? [] : a.translated)),
+      },
     };
   }
 
