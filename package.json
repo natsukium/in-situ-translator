@@ -19,7 +19,7 @@
     "zip:firefox": "wxt zip -b firefox",
     "icons": "for n in 16 32 48 96 128; do resvg -w $n -h $n store/icon.svg public/icon/$n.png; done && resvg store/icon-store.svg store/icon-store.png",
     "store:screenshots": "wxt build && node store/screenshots.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run --project unit",
     "test:browser": "vitest run --project browser",
     "postinstall": "wxt prepare",
