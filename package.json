@@ -7,7 +7,7 @@
     "url": "git+https://github.com/natsukium/in-situ-translator.git"
   },
   "homepage": "https://github.com/natsukium/in-situ-translator",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
