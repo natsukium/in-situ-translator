@@ -78,6 +78,5 @@ jobs:
             --chrome-api-version v2 \
             --chrome-zip "dist/in-situ-translator-$version-chrome.zip" \
             --firefox-extension-id in-situ-translator@natsukium \
-            --firefox-compatibility firefox,android \
             --firefox-zip "dist/in-situ-translator-$version-firefox.zip" \
             --firefox-sources-zip "dist/in-situ-translator-$version-sources.zip"
