@@ -4,6 +4,13 @@ Browser extension that translates web pages in place while preserving layout, li
 
 Built with [WXT](https://wxt.dev/) and TypeScript from a single codebase targeting Chrome (MV3), Firefox desktop (MV2, 140+), and Firefox for Android (MV2, 142+, server-only).
 
+## Install
+
+- Chrome: [Chrome Web Store](https://chromewebstore.google.com/detail/in-situ-translator/hjcilhlnnliiphegbdjiecgepheabjgm)
+- Firefox desktop and Firefox for Android: [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/in-situ-translator/)
+
+The popup, settings page, and context menu are available in English and Japanese, following the browser's language.
+
 ## Architecture
 
 See [docs/design.md](docs/design.md) for the process layout, module invariants, request lifecycle, placeholder validation rules, model profiles, and test strategy.
@@ -92,8 +99,8 @@ Any self-hosted server exposing an OpenAI-compatible API (`/v1/models`) works â€
 Known limitations:
 
 - **Invalid placeholder output**: if a model drops or breaks inline markup placeholders (`<x0>â€¦</x0>`, `<x1/>`), the segment keeps its original text rather than risking lost links or code.
-- **No automatic retry**: failed translation requests are not retried automatically; the original text remains.
-- **Restore after page mutations**: if a page mutates translated text in place, restoring overwrites that edit with the original text captured before translation.
+- **No automatic retry**: failed paragraphs keep their original text and are not retried automatically; the popup reports them and offers a retry.
+- **Page edits to translated text**: text nodes a framework updates after translation are translated again, but if a page script edits the translated text itself, that edit stays untranslated and restoring brings back the text from before the edit.
 - **Shadow DOM**: open shadow roots attached after translation starts are not auto-discovered (use Pick element or Translate selection); closed shadow roots cannot be accessed.
 
 ## Store and privacy
