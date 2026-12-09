@@ -32,19 +32,19 @@
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",
-    "@stryker-mutator/core": "^10.1.1",
-    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@vitest/browser-playwright": "5.1.2",
-    "@webgpu/types": "^0.1.74",
-    "eslint-plugin-i18next": "^6.1.5",
-    "fast-check": "^4.11.0",
-    "happy-dom": "^21.0.4",
-    "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2009",
+    "@webgpu/types": "0.1.74",
+    "eslint-plugin-i18next": "6.1.5",
+    "fast-check": "4.11.0",
+    "happy-dom": "21.0.4",
+    "oxlint": "1.97.0",
+    "oxlint-tsgolint": "7.0.2009",
     "playwright": "1.64.1",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2",
-    "wxt": "^0.21.5"
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wxt": "0.21.5"
   },
   "dependencies": {
     "@wllama/wllama": "link:.wllama"
