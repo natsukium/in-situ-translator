@@ -1,7 +1,19 @@
 import type { browser } from "wxt/browser";
+import type { BrowserContext, Page, Worker } from "@playwright/test";
 import { command, configure, expect, message, test } from "./fixtures";
 
 declare const chrome: typeof browser;
+
+/** Opened in a tab, the popup would take itself for the active tab, so it is shown `page`'s. */
+async function openPopup(context: BrowserContext, background: Worker, page: Page): Promise<Page> {
+  const tab = await background.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]!, page.url());
+  const popup = await context.newPage();
+  await popup.addInitScript((tab) => {
+    chrome.tabs.query = async () => [tab];
+  }, tab);
+  await popup.goto(`chrome-extension://${new URL(background.url()).host}/popup.html`);
+  return popup;
+}
 
 test("translates a page in place, keeping links and skipping code, and restores the exact original", async ({ page, background, server }) => {
   await configure(background, server);
@@ -118,14 +130,62 @@ test("names the server that translated the page in the popup", async ({ context,
   await command(background, page, { type: "translate-page" });
   await expect(page.locator("p")).toHaveText("[ja] Hello there");
 
-  // Opened in a tab, the popup would take itself for the active tab, so it is shown the page's.
-  const tab = await background.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]!, page.url());
-  const popup = await context.newPage();
-  await popup.addInitScript((tab) => {
-    chrome.tabs.query = async () => [tab];
-  }, tab);
-  await popup.goto(`chrome-extension://${new URL(background.url()).host}/popup.html`);
+  const popup = await openPopup(context, background, page);
   await expect(popup.locator("#engine")).toHaveText(await message(popup, "translatedByServer", new URL(server.url).host));
+});
+
+const ENGLISH_ARTICLE = `<p>The weather was pleasant this morning, so we walked along the river and stopped for coffee at a small cafe near the old bridge before heading back home.</p>`;
+
+test("translates a page on load when its language is marked always, unless its site is marked never", async ({ page, background, server }) => {
+  await configure(background, server, { alwaysTranslateLanguages: ["en"] });
+  await page.goto(server.page("/language-rule.html", ENGLISH_ARTICLE));
+  await expect(page.locator("p")).toHaveText(/^\[ja\] /);
+  expect((await command(background, page, { type: "get-state" })).pageLang).toBe("en");
+
+  await configure(background, server, { alwaysTranslateLanguages: ["en"], neverTranslate: ["127.0.0.1"] });
+  const received = server.received.length;
+  await page.reload();
+  // The content script decides whether to translate on load before it answers any command.
+  expect(await command(background, page, { type: "get-state" })).toMatchObject({ active: false, pageLang: "en" });
+  expect(server.received).toHaveLength(received);
+});
+
+test("translates a page marked by its language from that language, not the configured source", async ({ page, background, server }) => {
+  await configure(background, server, { alwaysTranslateLanguages: ["fr"], sourceLang: "en" });
+  await page.goto(
+    server.page(
+      "/french.html",
+      `<p>Ce matin, il faisait beau, alors nous avons marché le long de la rivière et nous nous sommes arrêtés pour prendre un café près du vieux pont.</p>`,
+    ),
+  );
+  await expect(page.locator("p")).toHaveText(/^\[ja\] /);
+  expect(server.received.map((c) => c.sourceLang)).toEqual(["fr"]);
+});
+
+test("offers to always translate the page's language only while it differs from the target", async ({ context, page, background, server }) => {
+  await configure(background, server);
+  await page.goto(server.page("/offer.html", ENGLISH_ARTICLE));
+  const popup = await openPopup(context, background, page);
+  const box = popup.locator("#language-rule");
+  await expect(box).toBeVisible();
+  await popup.locator("#target").selectOption("en");
+  await expect(box).toBeHidden();
+  await popup.locator("#target").selectOption("ja");
+  await expect(box).toBeVisible();
+});
+
+test("does not translate a site marked always while its page is in the target language", async ({ page, background, server }) => {
+  await configure(background, server, { alwaysTranslate: ["127.0.0.1"], targetLang: "en" });
+  await page.goto(server.page("/always-target.html", ENGLISH_ARTICLE));
+  expect(await command(background, page, { type: "get-state" })).toMatchObject({ active: false, pageLang: "en" });
+  expect(server.received).toHaveLength(0);
+});
+
+test("does not translate a page already in the target language on load", async ({ page, background, server }) => {
+  await configure(background, server, { alwaysTranslateLanguages: ["en"], targetLang: "en" });
+  await page.goto(server.page("/target-language.html", ENGLISH_ARTICLE));
+  expect(await command(background, page, { type: "get-state" })).toMatchObject({ active: false, pageLang: "en" });
+  expect(server.received).toHaveLength(0);
 });
 
 test("translates the page again when the target language changes", async ({ page, background, server }) => {

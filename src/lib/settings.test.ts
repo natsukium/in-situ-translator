@@ -20,7 +20,7 @@ vi.mock("wxt/utils/storage", () => ({
 }));
 const sendMessage = vi.fn();
 vi.mock("wxt/browser", () => ({ browser: { runtime: { sendMessage } } }));
-const { changeSettings, getSettings, updateSettings } = await import("./settings");
+const { changeSettings, DEFAULT_SETTINGS, getSettings, updateSettings, withLanguageRule, withSiteRule } = await import("./settings");
 
 beforeEach(() => {
   stored = null;
@@ -62,5 +62,24 @@ describe("updateSettings", () => {
     sendMessage.mockResolvedValue({ ok: true, value: { sourceLang: "fr" } });
     await expect(updateSettings({ sourceLang: "fr" })).resolves.toEqual({ sourceLang: "fr" });
     expect(sendMessage).toHaveBeenCalledWith({ type: "settings-update", patch: { sourceLang: "fr" } });
+  });
+});
+
+describe("site and language rules", () => {
+  it("keeps a site under at most one rule", () => {
+    let s = { ...DEFAULT_SETTINGS, alwaysTranslate: ["a.example", "b.example"] };
+    s = { ...s, ...withSiteRule(s, "a.example", "never") };
+    expect(s).toMatchObject({ alwaysTranslate: ["b.example"], neverTranslate: ["a.example"] });
+    s = { ...s, ...withSiteRule(s, "a.example", undefined) };
+    expect(s).toMatchObject({ alwaysTranslate: ["b.example"], neverTranslate: [] });
+  });
+
+  it("adds a language once and removes it", () => {
+    let s = { ...DEFAULT_SETTINGS };
+    s = { ...s, ...withLanguageRule(s, "en", true) };
+    s = { ...s, ...withLanguageRule(s, "en", true) };
+    expect(s.alwaysTranslateLanguages).toEqual(["en"]);
+    s = { ...s, ...withLanguageRule(s, "en", false) };
+    expect(s.alwaysTranslateLanguages).toEqual([]);
   });
 });

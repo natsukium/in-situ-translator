@@ -38,6 +38,15 @@
   "alwaysTranslateHost": {
     "message": "Always translate $1"
   },
+  "alwaysTranslateLanguage": {
+    "message": "Always translate pages in $1"
+  },
+  "neverTranslateThisSite": {
+    "message": "Never translate this site"
+  },
+  "neverTranslateHost": {
+    "message": "Never translate $1"
+  },
   "settings": {
     "message": "Settings"
   },

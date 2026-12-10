@@ -2,12 +2,14 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 
 const PROMPT =
-  /<\|plamo:tag\|>input(?:<\|plamo:key\|>lang<\|plamo:val\|>[^<]*)?<\|plamo:msg\|>([\s\S]*)<\|plamo:tag\|>output<\|plamo:key\|>lang<\|plamo:val\|>([^<]*)<\|plamo:msg\|>$/;
+  /<\|plamo:tag\|>input(?:<\|plamo:key\|>lang<\|plamo:val\|>([^<]*))?<\|plamo:msg\|>([\s\S]*)<\|plamo:tag\|>output<\|plamo:key\|>lang<\|plamo:val\|>([^<]*)<\|plamo:msg\|>$/;
 
 const CHAT_TARGET = / into ([^.\n]+)\./;
 
 export interface Completion {
   text: string;
+  /** The source language a PFML prompt names; undefined for "auto" and for chat prompts. */
+  sourceLang?: string;
   targetLang: string;
   /** The client gave up on it before it was answered. */
   aborted: boolean;
@@ -69,16 +71,17 @@ export class FakeServer {
     } else if (req.method === "POST" && (path === "/v1/completions" || path === "/v1/chat/completions")) {
       const api = path === "/v1/completions" ? "completions" : "chat";
       let text = "";
+      let sourceLang: string | undefined;
       let targetLang = "";
       if (api === "completions") {
         const body = JSON.parse(await readBody(req)) as { prompt: string };
-        [, text = "", targetLang = ""] = PROMPT.exec(body.prompt) ?? [];
+        [, sourceLang, text = "", targetLang = ""] = PROMPT.exec(body.prompt) ?? [];
       } else {
         const body = JSON.parse(await readBody(req)) as { messages: { role: string; content: string }[] };
         text = body.messages.find((m) => m.role === "user")?.content ?? "";
         targetLang = CHAT_TARGET.exec(body.messages.find((m) => m.role === "system")?.content ?? "")?.[1] ?? "";
       }
-      const completion: Completion = { text, targetLang, aborted: false, answered: false, api };
+      const completion: Completion = { text, sourceLang, targetLang, aborted: false, answered: false, api };
       this.received.push(completion);
       res.on("close", () => {
         if (!completion.answered) completion.aborted = true;

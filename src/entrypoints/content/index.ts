@@ -1,5 +1,6 @@
 import "./style.css";
 import { browser } from "wxt/browser";
+import { detectPageLanguage, pageLanguages, shouldAutoTranslate } from "@/lib/auto-translate";
 import { stateReporter } from "@/lib/badge";
 import type { BackgroundRequest, ContentCommand, ContentState } from "@/lib/messages";
 import { PageTranslator } from "@/lib/page";
@@ -21,18 +22,34 @@ export default defineContentScript({
     // still finds a receiver; it waits for them in handle().
     // A change that lands while the first read is in flight is newer than what that read returns.
     let changed: Settings | undefined;
+    let latest = DEFAULT_SETTINGS;
+    let pageLang: string | undefined;
+    const applyLanguages = () => page.setLanguages(pageLanguages(latest, pageLang));
     const settings = getSettings().then((s) => {
-      if (!changed) page.setLanguages(s);
+      if (!changed) {
+        latest = s;
+        applyLanguages();
+      }
       return changed ?? s;
     });
     let tooltip: OriginalTooltip | undefined;
     watchSettings((s) => {
-      changed = s;
-      if (page.setLanguages(s)) tooltip?.hide();
+      changed = latest = s;
+      if (applyLanguages()) tooltip?.hide();
     });
     const ensureTooltip = () => (tooltip ??= new OriginalTooltip(document, page.ownership));
 
+    // Reading the text lays the page out, so only a page about to be translated, or the popup, pays
+    // for it. It must read the original, so it runs before anything is translated.
+    let detecting: Promise<string | undefined> | undefined;
+    const detectLanguage = () =>
+      (detecting ??= detectPageLanguage(document, (text) => browser.i18n.detectLanguage(text)).then((lang) => {
+        pageLang = lang;
+        applyLanguages();
+        return lang;
+      }));
     const state = (): ContentState => ({
+      pageLang,
       active: page.hasTranslations,
       pending: page.pending,
       engines: page.engines,
@@ -43,8 +60,22 @@ export default defineContentScript({
     });
     page.onChange = () => report();
 
+    const autoTranslated = (async () => {
+      const s = await settings;
+      const hasRule = s.alwaysTranslate.includes(location.hostname) || s.alwaysTranslateLanguages.length > 0;
+      if (!hasRule || s.neverTranslate.includes(location.hostname)) return;
+      const lang = await detectLanguage();
+      // The rules may have changed while the language was being detected.
+      if (shouldAutoTranslate(location.hostname, lang, latest)) {
+        ensureTooltip();
+        page.translatePage();
+      }
+    })().catch(console.error);
+
+    // A command waits for the load-time decision, which would otherwise undo a restore sent meanwhile.
     const handle = async (cmd: ContentCommand): Promise<ContentState> => {
-      await settings;
+      await autoTranslated;
+      if (cmd.type !== "restore" && cmd.type !== "pick-element") await detectLanguage();
       switch (cmd.type) {
         case "translate-page":
           ensureTooltip();
@@ -61,6 +92,7 @@ export default defineContentScript({
         case "pick-element": {
           const el = await pickElement(document);
           if (el) {
+            await detectLanguage();
             ensureTooltip();
             page.translateNow(el);
           }
@@ -98,10 +130,5 @@ export default defineContentScript({
       // The browser cleared the tab's badge when the reader navigated away from this page.
       if (e.persisted) report(true);
     });
-
-    if ((await settings).alwaysTranslate.includes(location.hostname)) {
-      ensureTooltip();
-      page.translatePage();
-    }
   },
 });
