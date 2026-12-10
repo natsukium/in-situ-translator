@@ -7,6 +7,13 @@ const placeholders = (s: string) => [...s.matchAll(/\$\d/g)].map((m) => m[0]).so
 
 describe("locale files", () => {
   const en = load("en");
+  for (const locale of readdirSync(dir)) {
+    it(`${locale} defines each message key once`, () => {
+      // JSON.parse keeps the last of two equal keys, so a duplicate silently replaces a message.
+      const keys = [...readFileSync(`${dir}/${locale}/messages.json`, "utf8").matchAll(/^ {2}"(\w+)":/gm)].map((m) => m[1]);
+      expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
+    });
+  }
   for (const locale of readdirSync(dir).filter((l) => l !== "en")) {
     const other = load(locale);
     it(`${locale} has exactly the English message keys`, () => {

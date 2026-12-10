@@ -50,6 +50,15 @@
   "pageTranslated": {
     "message": "Translated"
   },
+  "translatedByServer": {
+    "message": "Translated by $1"
+  },
+  "translatedByLocal": {
+    "message": "Translated by the in-browser model"
+  },
+  "translatedByFallback": {
+    "message": "Translated by the in-browser model because the server was unavailable"
+  },
   "retryFailed": {
     "message": "Retry failed paragraphs"
   },

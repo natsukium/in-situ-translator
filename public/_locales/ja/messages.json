@@ -50,6 +50,15 @@
   "pageTranslated": {
     "message": "翻訳済み"
   },
+  "translatedByServer": {
+    "message": "$1 で翻訳"
+  },
+  "translatedByLocal": {
+    "message": "ブラウザ内モデルで翻訳"
+  },
+  "translatedByFallback": {
+    "message": "サーバーが利用できなかったため、ブラウザ内モデルで翻訳"
+  },
   "retryFailed": {
     "message": "失敗した段落を再試行"
   },

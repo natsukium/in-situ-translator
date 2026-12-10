@@ -1,4 +1,5 @@
 import { browser } from "wxt/browser";
+import { engineNote } from "@/lib/engine-note";
 import { languageName, localizeDocument, t } from "@/lib/i18n";
 import { LANGUAGES } from "@/lib/languages";
 import type { ContentCommand, ContentState } from "@/lib/messages";
@@ -11,9 +12,12 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const toggle = $<HTMLButtonElement>("toggle");
 const status = $<HTMLParagraphElement>("status");
 const retry = $<HTMLButtonElement>("retry");
+const engine = $<HTMLParagraphElement>("engine");
 
 const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
 const hostname = tab?.url ? new URL(tab.url).hostname : "";
+
+const settings = await getSettings();
 
 async function send(cmd: ContentCommand): Promise<ContentState | undefined> {
   if (tab?.id === undefined) return undefined;
@@ -29,6 +33,9 @@ async function send(cmd: ContentCommand): Promise<ContentState | undefined> {
 function render(state: ContentState | undefined): void {
   if (!state) return;
   toggle.textContent = state.active ? t("showOriginal") : t("translatePage");
+  const [key, ...subs] = engineNote(state.engines, settings.serverUrl) ?? [];
+  engine.hidden = !key;
+  engine.textContent = key ? t(key, ...subs) : "";
   retry.hidden = state.lastError === undefined;
   status.textContent =
     state.lastError !== undefined
@@ -58,7 +65,6 @@ $("options").addEventListener("click", (e) => {
   window.close();
 });
 
-const settings = await getSettings();
 const source = $<HTMLSelectElement>("source");
 const target = $<HTMLSelectElement>("target");
 source.add(new Option(t("autoDetect"), "auto"));

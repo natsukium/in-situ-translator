@@ -2,6 +2,7 @@ import type { TranslateRequest } from "./engines/types";
 import type { DownloadProgress, LocalStatus } from "./local/runtime";
 import type { PlaceholderShape } from "./segment";
 import type { Settings } from "./settings";
+import type { EngineKind } from "./translator";
 
 export const TRANSLATE_PORT = "translate";
 
@@ -13,7 +14,7 @@ export type PortRequest =
   /** Drops the request if it is still queued; one that already started runs to completion. */
   | { type: "cancel"; id: number };
 export type PortResponse =
-  | { type: "result"; id: number; translation: string }
+  | { type: "result"; id: number; translation: string; engine: EngineKind }
   | { type: "error"; id: number; message: string }
   | { type: "cancelled"; id: number };
 
@@ -30,6 +31,8 @@ export interface ContentState {
   active: boolean;
   /** Paragraphs sent for translation and not answered yet. */
   pending: number;
+  /** The engines whose translations are on the page, in a fixed order. */
+  engines: EngineKind[];
   /** Why the last paragraph that could not be translated failed, until a retry. */
   lastError?: string;
 }
@@ -54,7 +57,7 @@ export type OffscreenRequest = { target: "offscreen" } & (
 
 export type Broadcast = { type: "local-progress"; progress: DownloadProgress };
 
-export type { LocalStatus };
+export type { EngineKind, LocalStatus };
 
 /** How the background and the offscreen document answer a request: errors cross as messages. */
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };

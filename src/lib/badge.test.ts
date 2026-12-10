@@ -33,7 +33,7 @@ describe("badgeFor", () => {
 
 describe("stateReporter", () => {
   const setup = () => {
-    let state: ContentState = { active: false, pending: 0 };
+    let state: ContentState = { active: false, pending: 0, engines: [] };
     const sent: ContentState[] = [];
     const report = stateReporter(
       () => state,
@@ -45,12 +45,12 @@ describe("stateReporter", () => {
 
   it("sends a run of changes once, with the state at the end of the run", async () => {
     const { report, sent, set } = setup();
-    set({ active: true, pending: 1 });
+    set({ active: true, pending: 1, engines: [] });
     report();
-    set({ active: true, pending: 2 });
+    set({ active: true, pending: 2, engines: [] });
     report();
     await tick();
-    expect(sent).toEqual([{ active: true, pending: 2 }]);
+    expect(sent).toEqual([{ active: true, pending: 2, engines: [] }]);
   });
 
   it("does not send a state equal to the last one sent", async () => {
@@ -65,7 +65,7 @@ describe("stateReporter", () => {
     report();
     report(true);
     await tick();
-    expect(sent).toEqual([{ active: false, pending: 0 }]);
+    expect(sent).toEqual([{ active: false, pending: 0, engines: [] }]);
     report();
     await tick();
     expect(sent).toHaveLength(1);
