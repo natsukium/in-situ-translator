@@ -199,8 +199,14 @@ function pickFrom<T>(items: Iterable<T>, pick: number): T | undefined {
  */
 const running = new Set<PageTranslator>();
 
+const statusOf = (t: PageTranslator) => ({ active: t.hasTranslations, pending: t.pending, lastError: t.lastError });
+/** What each translator last told its onChange listener, as the badge would show it. */
+const reported = new WeakMap<PageTranslator, ReturnType<typeof statusOf>>();
+
 function startTranslator(env: FakeEnvironment): PageTranslator {
   const translator = new PageTranslator(document, JAPANESE, env);
+  reported.set(translator, statusOf(translator));
+  translator.onChange = () => reported.set(translator, statusOf(translator));
   running.add(translator);
   return translator;
 }
@@ -356,6 +362,8 @@ function checkInvariants(env: FakeEnvironment, translator: PageTranslator): void
   expect(new Set(stats.observed)).toEqual(env.observed);
   // The mutation observer holds only the body and open shadow roots.
   for (const node of stats.watched) expect(node === document.body || node instanceof ShadowRoot).toBe(true);
+  // Every change the popup and the badge show was announced.
+  expect(reported.get(translator), "state changed without onChange").toEqual(statusOf(translator));
 }
 
 describe("PageTranslator state machine", () => {

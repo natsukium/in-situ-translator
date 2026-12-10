@@ -30,7 +30,12 @@ function render(state: ContentState | undefined): void {
   if (!state) return;
   toggle.textContent = state.active ? t("showOriginal") : t("translatePage");
   retry.hidden = state.lastError === undefined;
-  status.textContent = state.lastError === undefined ? "" : t("someParagraphsFailed", state.lastError);
+  status.textContent =
+    state.lastError !== undefined
+      ? t("someParagraphsFailed", state.lastError)
+      : state.pending > 0
+        ? t("translatingParagraphs", String(state.pending))
+        : "";
 }
 
 toggle.addEventListener("click", async () => {

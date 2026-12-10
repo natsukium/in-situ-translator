@@ -1,4 +1,5 @@
 import { browser } from "wxt/browser";
+import { badgeFor } from "@/lib/badge";
 import { cacheClear } from "@/lib/cache";
 import { t } from "@/lib/i18n";
 import { inProcessHost, LocalEngine, offscreenHost, type LocalHost } from "@/lib/engines/local";
@@ -8,6 +9,7 @@ import {
   TRANSLATE_PORT,
   type BackgroundRequest,
   type ContentCommand,
+  type ContentState,
   type PortRequest,
   type PortResponse,
 } from "@/lib/messages";
@@ -77,8 +79,25 @@ export default defineBackground({
       });
     });
 
-    browser.runtime.onMessage.addListener((msg: BackgroundRequest & { target?: string }, _sender, sendResponse) => {
+    // Firefox for Android has a browserAction without setBadgeText or setBadgeBackgroundColor.
+    const action = browser.action ?? browser.browserAction;
+    const showBadge = (tabId: number, state: ContentState) => {
+      const badge = badgeFor(state);
+      const [key, ...subs] = badge.detail ?? [];
+      const title = key ? `${t("extName")}\n${t(key, ...subs)}` : t("extName");
+      const ignore = () => {};
+      // The tab may have closed or navigated since the page sent its state.
+      action?.setBadgeText?.({ tabId, text: badge.text })?.catch(ignore);
+      action?.setBadgeBackgroundColor?.({ tabId, color: badge.color })?.catch(ignore);
+      action?.setTitle?.({ tabId, title })?.catch(ignore);
+    };
+
+    browser.runtime.onMessage.addListener((msg: BackgroundRequest & { target?: string }, sender, sendResponse) => {
       if (msg.target) return false;
+      if (msg.type === "page-state") {
+        if (sender.tab?.id !== undefined && sender.frameId === 0) showBadge(sender.tab.id, msg.state);
+        return false;
+      }
       const run = async () => {
         if (msg.type === "settings-update") return changeSettings(() => msg.patch);
         if (msg.type === "always-translate") {

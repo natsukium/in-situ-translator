@@ -28,6 +28,8 @@ export type ContentCommand =
 
 export interface ContentState {
   active: boolean;
+  /** Paragraphs sent for translation and not answered yet. */
+  pending: number;
   /** Why the last paragraph that could not be translated failed, until a retry. */
   lastError?: string;
 }
@@ -38,7 +40,9 @@ export type BackgroundRequest =
   | { type: "local-download" }
   | { type: "cache-clear" }
   | { type: "settings-update"; patch: Partial<Settings> }
-  | { type: "always-translate"; hostname: string; on: boolean };
+  | { type: "always-translate"; hostname: string; on: boolean }
+  /** Sent by a tab's top frame whenever its state changes, for the toolbar badge. */
+  | { type: "page-state"; state: ContentState };
 
 /** Requests handled by the offscreen document that hosts the local model in Chrome. */
 export type OffscreenRequest = { target: "offscreen" } & (

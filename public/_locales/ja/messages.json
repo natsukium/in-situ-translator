@@ -44,6 +44,12 @@
   "someParagraphsFailed": {
     "message": "一部の段落を翻訳できませんでした: $1"
   },
+  "translatingParagraphs": {
+    "message": "$1 段落を翻訳中…"
+  },
+  "pageTranslated": {
+    "message": "翻訳済み"
+  },
   "retryFailed": {
     "message": "失敗した段落を再試行"
   },

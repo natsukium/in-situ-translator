@@ -1,6 +1,7 @@
 import "./style.css";
 import { browser } from "wxt/browser";
-import type { ContentCommand, ContentState } from "@/lib/messages";
+import { stateReporter } from "@/lib/badge";
+import type { BackgroundRequest, ContentCommand, ContentState } from "@/lib/messages";
 import { PageTranslator } from "@/lib/page";
 import { pickElement } from "@/lib/picker";
 import { DEFAULT_SETTINGS, getSettings, watchSettings, type Settings } from "@/lib/settings";
@@ -31,7 +32,11 @@ export default defineContentScript({
     });
     const ensureTooltip = () => (tooltip ??= new OriginalTooltip(document, page.ownership));
 
-    const state = (): ContentState => ({ active: page.hasTranslations, lastError: page.lastError });
+    const state = (): ContentState => ({ active: page.hasTranslations, pending: page.pending, lastError: page.lastError });
+    const report = stateReporter(state, (s) => {
+      browser.runtime.sendMessage({ type: "page-state", state: s } satisfies BackgroundRequest).catch(() => {});
+    });
+    page.onChange = () => report();
 
     const handle = async (cmd: ContentCommand): Promise<ContentState> => {
       await settings;
@@ -83,7 +88,11 @@ export default defineContentScript({
     addEventListener("pagehide", (e) => {
       if (e.persisted) page.suspend();
     });
-    addEventListener("pageshow", () => page.resume());
+    addEventListener("pageshow", (e) => {
+      page.resume();
+      // The browser cleared the tab's badge when the reader navigated away from this page.
+      if (e.persisted) report(true);
+    });
 
     if ((await settings).alwaysTranslate.includes(location.hostname)) {
       ensureTooltip();
