@@ -37,7 +37,7 @@ describe("plamo prompt", () => {
 });
 
 describe("chat prompt", () => {
-  it("names both languages, or asks for detection, and always asks to keep the tags", () => {
+  it("names both languages, or asks for detection, and asks to keep tags exactly when the text has them", () => {
     fc.assert(
       fc.property(pageText, fc.oneof(code, fc.constant("auto")), code, title, (text, sourceLang, targetLang, context) => {
         const r = chatProfile.request({ text, sourceLang, targetLang, context });
@@ -51,7 +51,8 @@ describe("chat prompt", () => {
         expect(system!.content).not.toMatch(/undefined|\bauto\b/);
         if (context) expect(system!.content).toContain(`titled ${JSON.stringify(context)}.`);
         else expect(system!.content).not.toContain("titled");
-        expect(system!.content).toContain("<x0>…</x0>");
+        if (/<\/?x\d+\/?>/.test(text)) expect(system!.content).toContain("<x0>…</x0>");
+        else expect(system!.content).not.toMatch(/<x\d/);
       }),
     );
   });
