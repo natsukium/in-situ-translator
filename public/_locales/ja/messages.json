@@ -38,6 +38,15 @@
   "alwaysTranslateHost": {
     "message": "$1 を常に翻訳"
   },
+  "alwaysTranslateLanguage": {
+    "message": "$1のページを常に翻訳"
+  },
+  "neverTranslateThisSite": {
+    "message": "このサイトを翻訳しない"
+  },
+  "neverTranslateHost": {
+    "message": "$1 を翻訳しない"
+  },
   "settings": {
     "message": "設定"
   },

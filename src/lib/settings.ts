@@ -5,6 +5,7 @@ import { unwrap, type BackgroundRequest, type Reply } from "./messages";
 import type { ProfileSetting } from "./profiles";
 
 export type EngineMode = "auto" | "server" | "local";
+export type SiteRule = "always" | "never";
 
 export interface Settings {
   serverUrl: string;
@@ -16,7 +17,12 @@ export interface Settings {
   sourceLang: string;
   targetLang: string;
   engine: EngineMode;
+  /** Hosts translated on load. */
   alwaysTranslate: string[];
+  /** Hosts never translated on load, even in a language in alwaysTranslateLanguages. */
+  neverTranslate: string[];
+  /** Codes from LANGUAGES whose pages are translated on load. */
+  alwaysTranslateLanguages: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -28,6 +34,8 @@ export const DEFAULT_SETTINGS: Settings = {
   targetLang: "ja",
   engine: "auto",
   alwaysTranslate: [],
+  neverTranslate: [],
+  alwaysTranslateLanguages: [],
 };
 
 export const settingsItem = storage.defineItem<Settings>("sync:settings", {
@@ -39,6 +47,20 @@ export async function getSettings(): Promise<Settings> {
 }
 
 const writes = new Limiter(1);
+
+/** The settings with `hostname` under `rule` and under no other. */
+export function withSiteRule(s: Settings, hostname: string, rule: SiteRule | undefined): Partial<Settings> {
+  const alwaysTranslate = s.alwaysTranslate.filter((h) => h !== hostname);
+  const neverTranslate = s.neverTranslate.filter((h) => h !== hostname);
+  if (rule === "always") alwaysTranslate.push(hostname);
+  if (rule === "never") neverTranslate.push(hostname);
+  return { alwaysTranslate, neverTranslate };
+}
+
+export function withLanguageRule(s: Settings, lang: string, on: boolean): Partial<Settings> {
+  const others = s.alwaysTranslateLanguages.filter((l) => l !== lang);
+  return { alwaysTranslateLanguages: on ? [...others, lang] : others };
+}
 
 /**
  * Applies `change` to the stored settings. Only the background calls it, so every write
@@ -66,9 +88,14 @@ export async function updateSettings(patch: Partial<Settings>): Promise<Settings
   return send({ type: "settings-update", patch });
 }
 
-/** Adds `hostname` to, or removes it from, the sites translated on load. */
-export async function setAlwaysTranslate(hostname: string, on: boolean): Promise<Settings> {
-  return send({ type: "always-translate", hostname, on });
+/** Sets whether `hostname` is always translated on load, never, or as its language decides. */
+export async function setSiteRule(hostname: string, rule: SiteRule | undefined): Promise<Settings> {
+  return send({ type: "site-rule", hostname, rule });
+}
+
+/** Adds `lang` to, or removes it from, the languages translated on load. */
+export async function setLanguageRule(lang: string, on: boolean): Promise<Settings> {
+  return send({ type: "language-rule", lang, on });
 }
 
 async function send(req: BackgroundRequest): Promise<Settings> {

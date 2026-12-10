@@ -1,7 +1,7 @@
 import type { TranslateRequest } from "./engines/types";
 import type { DownloadProgress, LocalStatus } from "./local/runtime";
 import type { PlaceholderShape } from "./segment";
-import type { Settings } from "./settings";
+import type { Settings, SiteRule } from "./settings";
 import type { EngineKind } from "./translator";
 
 export const TRANSLATE_PORT = "translate";
@@ -29,6 +29,8 @@ export type ContentCommand =
 
 export interface ContentState {
   active: boolean;
+  /** The page's language as a code from LANGUAGES, once detected; undefined for one not offered. */
+  pageLang?: string;
   /** Paragraphs sent for translation and not answered yet. */
   pending: number;
   /** The engines whose translations are on the page, in a fixed order. */
@@ -43,7 +45,8 @@ export type BackgroundRequest =
   | { type: "local-download" }
   | { type: "cache-clear" }
   | { type: "settings-update"; patch: Partial<Settings> }
-  | { type: "always-translate"; hostname: string; on: boolean }
+  | { type: "site-rule"; hostname: string; rule: SiteRule | undefined }
+  | { type: "language-rule"; lang: string; on: boolean }
   /** Sent by a tab's top frame whenever its state changes, for the toolbar badge. */
   | { type: "page-state"; state: ContentState };
 

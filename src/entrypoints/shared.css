@@ -62,6 +62,10 @@ select {
   align-items: center;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .muted {
   margin: 0;
   opacity: 0.7;

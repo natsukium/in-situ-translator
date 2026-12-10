@@ -13,7 +13,7 @@ import {
   type PortRequest,
   type PortResponse,
 } from "@/lib/messages";
-import { changeSettings, getSettings, watchSettings, type Settings } from "@/lib/settings";
+import { changeSettings, getSettings, watchSettings, withLanguageRule, withSiteRule, type Settings } from "@/lib/settings";
 import { sendToTab } from "@/lib/tabs";
 import { Translator } from "@/lib/translator";
 
@@ -100,12 +100,8 @@ export default defineBackground({
       }
       const run = async () => {
         if (msg.type === "settings-update") return changeSettings(() => msg.patch);
-        if (msg.type === "always-translate") {
-          return changeSettings(({ alwaysTranslate }) => {
-            const others = alwaysTranslate.filter((h) => h !== msg.hostname);
-            return { alwaysTranslate: msg.on ? [...others, msg.hostname] : others };
-          });
-        }
+        if (msg.type === "site-rule") return changeSettings((s) => withSiteRule(s, msg.hostname, msg.rule));
+        if (msg.type === "language-rule") return changeSettings((s) => withLanguageRule(s, msg.lang, msg.on));
         await ready;
         switch (msg.type) {
           case "local-status":
