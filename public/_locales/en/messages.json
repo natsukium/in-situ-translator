@@ -44,6 +44,12 @@
   "someParagraphsFailed": {
     "message": "Some paragraphs could not be translated: $1"
   },
+  "translatingParagraphs": {
+    "message": "Translating $1 paragraphs…"
+  },
+  "pageTranslated": {
+    "message": "Translated"
+  },
   "retryFailed": {
     "message": "Retry failed paragraphs"
   },

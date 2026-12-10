@@ -1,4 +1,7 @@
+import type { browser } from "wxt/browser";
 import { command, configure, expect, test } from "./fixtures";
+
+declare const chrome: typeof browser;
 
 test("translates a page in place, keeping links and skipping code, and restores the exact original", async ({ page, background, server }) => {
   await configure(background, server);
@@ -77,11 +80,35 @@ test("reports paragraphs that failed and translates them on retry", async ({ pag
   await command(background, page, { type: "translate-page" });
   await expect
     .poll(() => command(background, page, { type: "get-state" }))
-    .toEqual({ active: true, lastError: "the translation's placeholders do not fit the source" });
+    .toEqual({ active: true, pending: 0, lastError: "the translation's placeholders do not fit the source" });
 
   server.answer = undefined;
-  expect(await command(background, page, { type: "retry" })).toEqual({ active: true });
+  expect(await command(background, page, { type: "retry" })).toEqual({ active: true, pending: 1 });
   await expect(page.locator("p")).toHaveText("[ja] Read the guide first.");
+});
+
+test("shows the tab's progress, failures and completion on the toolbar badge", async ({ page, background, server }) => {
+  const badge = () =>
+    background.evaluate(async (url) => {
+      const [tab] = await chrome.tabs.query({ url });
+      return chrome.action.getBadgeText({ tabId: tab!.id! });
+    }, page.url());
+  await configure(background, server);
+  await page.goto(server.page("/badge.html", `<p>First</p><p>Second</p>`));
+  expect(await badge()).toBe("");
+
+  server.hold();
+  await command(background, page, { type: "translate-page" });
+  await expect.poll(badge).toBe("2");
+  server.answer = () => "<x9>broken";
+  server.release();
+  await expect.poll(badge).toBe("!");
+
+  server.answer = undefined;
+  await command(background, page, { type: "retry" });
+  await expect.poll(badge).toBe("✓");
+  await command(background, page, { type: "restore" });
+  await expect.poll(badge).toBe("");
 });
 
 test("translates the page again when the target language changes", async ({ page, background, server }) => {

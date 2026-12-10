@@ -97,6 +97,8 @@ export class PageTranslator {
   private failedBlocks = new Set<WeakRef<Container>>();
   /** Why the last segment failed, until a retry or a restore. */
   lastError: string | undefined;
+  /** Called after anything that may change `hasTranslations`, `pending` or `lastError`. */
+  onChange: (() => void) | undefined;
 
   constructor(
     private readonly doc: Document,
@@ -113,6 +115,7 @@ export class PageTranslator {
     this.active = true;
     this.observeRoot(this.doc.body);
     this.scan(this.doc.body);
+    this.onChange?.();
   }
 
   /** Translates the segments under `root` right away, optionally only those touching `range`. */
@@ -125,6 +128,7 @@ export class PageTranslator {
       this.ownership.claim(segment);
       this.send({ segment }, false);
     }
+    this.onChange?.();
   }
 
   /**
@@ -167,6 +171,7 @@ export class PageTranslator {
     // Sent at once, wherever the block is: the reader asked for these, and one scrolled
     // away would otherwise wait for them to come back to it.
     for (const block of blocks) this.translateNow(block);
+    this.onChange?.();
   }
 
   /** The failed blocks still on the page, each once. */
@@ -202,6 +207,7 @@ export class PageTranslator {
     this.byTarget.clear();
     this.highlight?.clear();
     this.ownership.restoreAll();
+    this.onChange?.();
   }
 
   /**
@@ -220,10 +226,16 @@ export class PageTranslator {
     if (!this.suspended) return;
     this.suspended = false;
     this.requeue();
+    this.onChange?.();
   }
 
   get hasTranslations(): boolean {
     return this.active || this.requests.size > 0 || this.ownership.size > 0;
+  }
+
+  /** Requests sent and not yet answered; segments waiting to scroll into view are not counted. */
+  get pending(): number {
+    return this.requests.size;
   }
 
   /**
@@ -357,6 +369,7 @@ export class PageTranslator {
         }
       }
     }
+    this.onChange?.();
   }
 
   private onMutations(records: MutationRecord[]): void {
@@ -371,6 +384,7 @@ export class PageTranslator {
       }
     }
     if (removed) this.forgetDisplaced();
+    this.onChange?.();
   }
 
   /** A framework updated an original text node: bring it back and translate the new text. */
@@ -380,6 +394,7 @@ export class PageTranslator {
     if (!applied) return;
     this.ownership.restore(applied);
     if (this.active && segment.parent.isConnected) this.rescan(segment.parent);
+    this.onChange?.();
   }
 
   private unwatchOriginals(segment: Segment): void {
@@ -430,6 +445,7 @@ export class PageTranslator {
       this.port = undefined;
       // The background went away (extension reload or MV3 worker shutdown).
       this.requeue();
+      this.onChange?.();
     });
     this.port = port;
     return port;
@@ -477,6 +493,11 @@ export class PageTranslator {
   }
 
   private onResponse(msg: PortResponse): void {
+    this.settle(msg);
+    this.onChange?.();
+  }
+
+  private settle(msg: PortResponse): void {
     const t = this.requests.get(msg.id);
     if (!t) return;
     this.requests.delete(msg.id);
