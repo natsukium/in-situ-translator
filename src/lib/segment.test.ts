@@ -90,6 +90,24 @@ describe("collectSegments", () => {
     expect(segment!.parent).toBe(root.querySelector("a"));
   });
 
+  it("splits a run into paragraphs at two or more consecutive line breaks, keeping single ones", () => {
+    const root = render(
+      `<font>First <a href="/a">one</a>.<br><br>Second<br>line.<br> <br>\n<br>Third.</font>`,
+    );
+    const segments = collectSegments(root, notOwned);
+    expect(segments.map((s) => s.source)).toEqual(["First <x0>one</x0>.", "Second<x0/>line.", "Third."]);
+    expect(segments.every((s) => s.nodes.every((n) => n.nodeName !== "BR" || s.source.includes("<x0/>")))).toBe(true);
+  });
+
+  it("splits at line breaks inside an inline element that has siblings, keeping that element", () => {
+    const root = render(`<div>Header <span><b>First</b> one.<br><br>Second.</span> tail</div>`);
+    const span = root.querySelector("span")!;
+    const segments = collectSegments(root, notOwned);
+    expect(segments.map((s) => s.source)).toEqual(["Header", "<x0>First</x0> one.", "Second.", "tail"]);
+    expect(segments[1]!.parent).toBe(span);
+    expect(segments[2]!.parent).toBe(span);
+  });
+
   it("does not collect nodes that are already owned", () => {
     const root = render(`<p>One</p><p>Two</p>`);
     const owned = new Set<Node>([root.firstChild!.firstChild!]);

@@ -33,10 +33,14 @@ function html(nodes: Inline[]): string {
     .join(" ");
 }
 
-/** A paragraph that always holds a letter, so it always yields one segment. */
+/**
+ * A paragraph that always holds a letter and never two line breaks in a row, so it
+ * always yields one segment.
+ */
 const paragraph = fc
   .tuple(word, fc.array(inline, { maxLength: 5 }), space)
-  .map(([lead, rest, tail]) => `<p>${lead} ${html(rest)}${tail}</p>`);
+  .map(([lead, rest, tail]) => `<p>${lead} ${html(rest)}${tail}</p>`)
+  .filter((source) => !/<br>\s*<br>/.test(source));
 
 /**
  * Any model output that parseTranslation accepts for `count` placeholders: every index
