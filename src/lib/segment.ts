@@ -45,6 +45,7 @@ function isInlineElement(el: Element): boolean {
   if (isVerbatim(el)) return true;
   // What it renders is its shadow tree, which a run never looks into.
   if (el.shadowRoot) return false;
+  if (splitAtParagraphBreaks(Array.from(el.childNodes).filter(isContent)).length > 1) return false;
   for (const child of el.children) {
     if (isSkipped(child) || !isInlineElement(child)) return false;
   }
@@ -97,8 +98,7 @@ function withinSkipped(root: Container): boolean {
 function visitBlock(block: Container, isOwned: (node: Node) => boolean, out: Segment[]): void {
   let run: Node[] = [];
   const flush = () => {
-    const segment = makeSegment(block, run);
-    if (segment) out.push(segment);
+    makeSegments(block, run, out);
     run = [];
   };
   for (const child of Array.from(block.childNodes)) {
@@ -144,7 +144,7 @@ function trimBlank(nodes: Node[]): Node[] {
   return nodes.slice(start, end);
 }
 
-function makeSegment(parent: Container, nodes: Node[]): Segment | null {
+function makeSegments(parent: Container, nodes: Node[], out: Segment[]): void {
   let trimmed = trimBlank(nodes);
   // A run that is one wrapping element (`<li><a>Docs</a></li>`) is sent as its content,
   // sparing the model a placeholder that carries no information.
@@ -156,17 +156,51 @@ function makeSegment(parent: Container, nodes: Node[]): Segment | null {
     parent = only as Element;
     trimmed = trimBlank(Array.from(parent.childNodes).filter(isContent));
   }
-  if (trimmed.length === 0) return null;
+  const paragraphs = splitAtParagraphBreaks(trimmed);
+  if (paragraphs.length > 1) {
+    for (const paragraph of paragraphs) makeSegments(parent, paragraph, out);
+    return;
+  }
+  if (trimmed.length === 0) return;
 
   const elements: Element[] = [];
   const source = serializeRun(trimmed, elements);
   // Placeholder-shaped page text cannot be told from a real placeholder once the model
   // has answered: a dropped real one and a kept literal would look like a valid answer.
   const written = elements.reduce((n, el) => n + (VOID_TAGS.has(el.tagName.toUpperCase()) ? 1 : 2), 0);
-  if ((source.match(PLACEHOLDER) ?? []).length !== written) return null;
+  if ((source.match(PLACEHOLDER) ?? []).length !== written) return;
   const text = trimmed.map((n) => n.textContent ?? "").join("").replace(/\s+/g, " ").trim();
-  if (!LETTER.test(text)) return null;
-  return { parent, nodes: trimmed, source, text, elements };
+  if (!LETTER.test(text)) return;
+  out.push({ parent, nodes: trimmed, source, text, elements });
+}
+
+function isBreak(node: Node): boolean {
+  // A <br> holding children, which only a script can make, stays in its segment so they stay covered.
+  return node.nodeType === Node.ELEMENT_NODE && (node as Element).tagName.toUpperCase() === "BR" && !node.hasChildNodes();
+}
+
+/**
+ * Splits a run at two or more consecutive `<br>`s, which pages without `<p>` use between
+ * paragraphs: such a page would otherwise be one segment larger than a model's context.
+ * The breaks themselves belong to no segment.
+ */
+function splitAtParagraphBreaks(nodes: Node[]): Node[][] {
+  const paragraphs: Node[][] = [];
+  let start = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    if (!isBreak(nodes[i]!)) continue;
+    let j = i + 1;
+    let breaks = 1;
+    for (; j < nodes.length && (isBreak(nodes[j]!) || isBlankText(nodes[j]!)); j++) {
+      if (isBreak(nodes[j]!)) breaks++;
+    }
+    if (breaks < 2) continue;
+    paragraphs.push(nodes.slice(start, i));
+    start = j;
+    i = j - 1;
+  }
+  paragraphs.push(nodes.slice(start));
+  return paragraphs;
 }
 
 /** The placeholder source of a run, collecting its inline elements into `elements`. */
