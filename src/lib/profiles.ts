@@ -43,9 +43,11 @@ function languageName(code: string): string {
   return name;
 }
 
+const PLACEHOLDER = /<\/?x\d+\/?>/;
+
 export const chatProfile: ModelProfile = {
   id: "chat",
-  version: 2,
+  version: 3,
   request: (req) => {
     const target = languageName(req.targetLang);
     const source = req.sourceLang === "auto" ? undefined : languageName(req.sourceLang);
@@ -57,8 +59,13 @@ export const chatProfile: ModelProfile = {
       task,
       ...(req.context ? [`The text comes from a page titled ${JSON.stringify(req.context)}. Use the title only to choose terms; do not translate it.`] : []),
       "Reply with the translation only: no explanations, notes, quotes or code fences.",
-      "The text may contain markup tags such as <x0>…</x0> and <x1/>. Keep every tag exactly once, with the same number and form, " +
-        "around the words it marks in the translation; you may move tags to fit the target language's word order.",
+      // Told about tags, small models wrap short untagged labels such as "Products" in invented ones.
+      ...(PLACEHOLDER.test(req.text)
+        ? [
+            "The text may contain markup tags such as <x0>…</x0> and <x1/>. Keep every tag exactly once, with the same number and form, " +
+              "around the words it marks in the translation; you may move tags to fit the target language's word order.",
+          ]
+        : []),
     ].join("\n");
     return {
       kind: "chat",
