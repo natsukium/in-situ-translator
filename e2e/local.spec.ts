@@ -47,6 +47,7 @@ test("falls back to the in-browser model when the server is unreachable in auto 
   await page.goto(server.page("/fallback.html", `<h1>The weather is nice today.</h1>`));
   await command(background, page, { type: "translate-page" });
   await expect(page.locator("h1")).toHaveText(JAPANESE, { timeout: 120_000 });
+  expect((await command(background, page, { type: "get-state" })).engines).toEqual(["fallback"]);
 });
 
 test("translates again after a page is closed in the middle of a generation", async ({ context, page, background, server }) => {

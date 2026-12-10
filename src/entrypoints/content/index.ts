@@ -32,7 +32,12 @@ export default defineContentScript({
     });
     const ensureTooltip = () => (tooltip ??= new OriginalTooltip(document, page.ownership));
 
-    const state = (): ContentState => ({ active: page.hasTranslations, pending: page.pending, lastError: page.lastError });
+    const state = (): ContentState => ({
+      active: page.hasTranslations,
+      pending: page.pending,
+      engines: page.engines,
+      lastError: page.lastError,
+    });
     const report = stateReporter(state, (s) => {
       browser.runtime.sendMessage({ type: "page-state", state: s } satisfies BackgroundRequest).catch(() => {});
     });

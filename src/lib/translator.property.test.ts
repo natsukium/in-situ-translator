@@ -101,7 +101,12 @@ describe("Translator routing properties", () => {
             }
             const want = expected(text);
             const got = await translator.translate({ text, sourceLang: "en", targetLang: "ja" }, new AbortController().signal).then(
-              (r) => ({ value: r.translation }),
+              (r) => {
+                // Every answer, cached or not, is named after the engine that produced it.
+                const name = r.translation.split(":")[0];
+                expect(r.engine).toBe(name === "local" && mode === "auto" ? "fallback" : name);
+                return { value: r.translation };
+              },
               (e) => ({ error: e instanceof EngineUnavailableError ? "unavailable" : "fail" }),
             );
             expect(got).toEqual(want);

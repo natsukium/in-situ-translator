@@ -1,5 +1,5 @@
 import type { browser } from "wxt/browser";
-import { command, configure, expect, test } from "./fixtures";
+import { command, configure, expect, message, test } from "./fixtures";
 
 declare const chrome: typeof browser;
 
@@ -80,11 +80,12 @@ test("reports paragraphs that failed and translates them on retry", async ({ pag
   await command(background, page, { type: "translate-page" });
   await expect
     .poll(() => command(background, page, { type: "get-state" }))
-    .toEqual({ active: true, pending: 0, lastError: "the translation's placeholders do not fit the source" });
+    .toEqual({ active: true, pending: 0, engines: [], lastError: "the translation's placeholders do not fit the source" });
 
   server.answer = undefined;
-  expect(await command(background, page, { type: "retry" })).toEqual({ active: true, pending: 1 });
+  expect(await command(background, page, { type: "retry" })).toEqual({ active: true, pending: 1, engines: [] });
   await expect(page.locator("p")).toHaveText("[ja] Read the guide first.");
+  expect(await command(background, page, { type: "get-state" })).toEqual({ active: true, pending: 0, engines: ["server"] });
 });
 
 test("shows the tab's progress, failures and completion on the toolbar badge", async ({ page, background, server }) => {
@@ -109,6 +110,22 @@ test("shows the tab's progress, failures and completion on the toolbar badge", a
   await expect.poll(badge).toBe("✓");
   await command(background, page, { type: "restore" });
   await expect.poll(badge).toBe("");
+});
+
+test("names the server that translated the page in the popup", async ({ context, page, background, server }) => {
+  await configure(background, server);
+  await page.goto(server.page("/engine.html", `<p>Hello there</p>`));
+  await command(background, page, { type: "translate-page" });
+  await expect(page.locator("p")).toHaveText("[ja] Hello there");
+
+  // Opened in a tab, the popup would take itself for the active tab, so it is shown the page's.
+  const tab = await background.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]!, page.url());
+  const popup = await context.newPage();
+  await popup.addInitScript((tab) => {
+    chrome.tabs.query = async () => [tab];
+  }, tab);
+  await popup.goto(`chrome-extension://${new URL(background.url()).host}/popup.html`);
+  await expect(popup.locator("#engine")).toHaveText(await message(popup, "translatedByServer", new URL(server.url).host));
 });
 
 test("translates the page again when the target language changes", async ({ page, background, server }) => {

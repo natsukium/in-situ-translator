@@ -16,9 +16,13 @@ export interface TranslatorConfig {
   concurrency: number;
 }
 
+/** `fallback` is the local engine standing in for a server that is unavailable. */
+export type EngineKind = "server" | "local" | "fallback";
+
 export interface TranslateResult {
   translation: string;
-  engine: "server" | "local" | "cache";
+  /** The engine that produced the translation, whether just now or for the cache. */
+  engine: EngineKind;
 }
 
 /**
@@ -65,7 +69,8 @@ export class Translator {
       }
     }
     if (!this.config.local) throw new EngineUnavailableError("local engine is not available");
-    return this.run(this.config.local, this.localLimiter, req, shape, signal, queueSignal, "local");
+    const kind = this.config.mode === "auto" ? "fallback" : "local";
+    return this.run(this.config.local, this.localLimiter, req, shape, signal, queueSignal, kind);
   }
 
   private async run(
@@ -75,12 +80,12 @@ export class Translator {
     shape: PlaceholderShape,
     signal: AbortSignal,
     queueSignal: AbortSignal,
-    kind: "server" | "local",
+    kind: EngineKind,
   ): Promise<TranslateResult> {
     const key = await cacheKey([await engine.id(), req.sourceLang, req.targetLang, req.context ?? "", req.text]);
     const cached = await cacheGet(key).catch(() => undefined);
     // Builds before empty or misfitting results were rejected may have cached some.
-    if (cached?.trim() && fitsShape(cached, shape)) return { translation: cached, engine: "cache" };
+    if (cached?.trim() && fitsShape(cached, shape)) return { translation: cached, engine: kind };
     const translation = await limiter.run(() => engine.translate(req, signal), queueSignal);
     // Neither cached nor shown: an empty result would blank the text on the page.
     if (!translation.trim()) throw new Error("the engine returned an empty translation");

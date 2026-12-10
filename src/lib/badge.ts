@@ -13,7 +13,7 @@ const GREEN = "#1a7f37";
 const MAX_COUNT = 99;
 
 /** Work in progress outranks a failure, which the retry button cannot address until the rest settles. */
-export function badgeFor({ active, pending, lastError }: ContentState): Badge {
+export function badgeFor({ active, pending, lastError }: Pick<ContentState, "active" | "pending" | "lastError">): Badge {
   if (pending > 0) {
     const text = pending > MAX_COUNT ? `${MAX_COUNT}+` : String(pending);
     return { text, color: BLUE, detail: ["translatingParagraphs", String(pending)] };

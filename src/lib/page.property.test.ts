@@ -40,7 +40,7 @@ class FakePort implements PortLike {
     this.outstanding.delete(id);
     const message: PortResponse =
       type === "result"
-        ? { type, id, translation: `訳${entry.text}` }
+        ? { type, id, translation: `訳${entry.text}`, engine: "server" }
         : type === "error"
           ? { type, id, message: "boom" }
           : { type, id };
@@ -199,7 +199,7 @@ function pickFrom<T>(items: Iterable<T>, pick: number): T | undefined {
  */
 const running = new Set<PageTranslator>();
 
-const statusOf = (t: PageTranslator) => ({ active: t.hasTranslations, pending: t.pending, lastError: t.lastError });
+const statusOf = (t: PageTranslator) => ({ active: t.hasTranslations, pending: t.pending, engines: t.engines, lastError: t.lastError });
 /** What each translator last told its onChange listener, as the badge would show it. */
 const reported = new WeakMap<PageTranslator, ReturnType<typeof statusOf>>();
 
@@ -362,6 +362,8 @@ function checkInvariants(env: FakeEnvironment, translator: PageTranslator): void
   expect(new Set(stats.observed)).toEqual(env.observed);
   // The mutation observer holds only the body and open shadow roots.
   for (const node of stats.watched) expect(node === document.body || node instanceof ShadowRoot).toBe(true);
+  // The popup names an engine exactly while one of its translations is on the page.
+  expect(translator.engines).toEqual(translator.ownership.size ? ["server"] : []);
   // Every change the popup and the badge show was announced.
   expect(reported.get(translator), "state changed without onChange").toEqual(statusOf(translator));
 }

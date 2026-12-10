@@ -63,13 +63,13 @@ export default defineBackground({
         };
         try {
           await ready;
-          const { translation } = await translator!.translate(
+          const { translation, engine } = await translator!.translate(
             { text: msg.text, sourceLang: msg.sourceLang, targetLang: msg.targetLang, context: msg.context || undefined },
             controller.signal,
             AbortSignal.any([controller.signal, cancel.signal]),
             msg.shape,
           );
-          reply({ type: "result", id: msg.id, translation });
+          reply({ type: "result", id: msg.id, translation, engine });
         } catch (e) {
           if (cancel.signal.aborted) reply({ type: "cancelled", id: msg.id });
           else reply({ type: "error", id: msg.id, message: e instanceof Error ? e.message : String(e) });

@@ -1,6 +1,6 @@
 import { browser } from "wxt/browser";
 import { isIntact, Ownership, type AppliedSegment } from "./dom";
-import { TRANSLATE_PORT, type Languages, type PortRequest, type PortResponse } from "./messages";
+import { TRANSLATE_PORT, type EngineKind, type Languages, type PortRequest, type PortResponse } from "./messages";
 import { blockAncestor, collectSegments, containerElement, isShadowRoot, PLACEHOLDER_MISFIT, shapeOf, type Container, type Segment } from "./segment";
 
 const PENDING_HIGHLIGHT = "insitu-pending";
@@ -97,7 +97,9 @@ export class PageTranslator {
   private failedBlocks = new Set<WeakRef<Container>>();
   /** Why the last segment failed, until a retry or a restore. */
   lastError: string | undefined;
-  /** Called after anything that may change `hasTranslations`, `pending` or `lastError`. */
+  /** Which engine produced each translation on the page; weak, so letting go of a translation forgets it. */
+  private engineOf = new WeakMap<Segment, EngineKind>();
+  /** Called after anything that may change `hasTranslations`, `pending`, `engines` or `lastError`. */
   onChange: (() => void) | undefined;
 
   constructor(
@@ -231,6 +233,11 @@ export class PageTranslator {
 
   get hasTranslations(): boolean {
     return this.active || this.requests.size > 0 || this.ownership.size > 0;
+  }
+
+  get engines(): EngineKind[] {
+    const used = new Set(this.ownership.appliedSegments().map((a) => this.engineOf.get(a.segment)));
+    return (["server", "local", "fallback"] as const).filter((e) => used.has(e));
   }
 
   /** Requests sent and not yet answered; segments waiting to scroll into view are not counted. */
@@ -511,6 +518,7 @@ export class PageTranslator {
     this.untrack(t);
     const outcome = msg.type === "result" ? this.ownership.apply(t.segment, msg.translation) : "failed";
     if (outcome === "applied") {
+      if (msg.type === "result") this.engineOf.set(t.segment, msg.engine);
       this.watchOriginals(this.ownership.appliedOf(t.segment)!);
       return;
     }
