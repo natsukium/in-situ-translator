@@ -50,6 +50,13 @@ stdenvNoCC.mkDerivation {
 
   patches = [ ./0001-expose-load-params.patch ];
 
+  # WebKit has no wasm relaxed SIMD and refuses the whole module when one kernel file uses it.
+  # The kernels it speeds up are CPU ones; the engine runs on WebGPU, where it makes no difference.
+  postPatch = ''
+    substituteInPlace CMakeLists.txt \
+      --replace-fail "PROPERTIES COMPILE_OPTIONS -mrelaxed-simd)" "PROPERTIES COMPILE_OPTIONS -msimd128)"
+  '';
+
   nativeBuildInputs = [
     fakeGit
     emscripten
