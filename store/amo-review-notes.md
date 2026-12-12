@@ -7,7 +7,7 @@ The extension translates page text with a server the user configures (default ht
 
 To test without a server: Settings > Engine > "In-browser model only", then "Download model" (522 MiB from huggingface.co; needs Firefox 153+ with WebGPU). Then open any English page and press Alt+Shift+T.
 
-wllama.wasm is llama.cpp compiled to WebAssembly by the wllama project (https://github.com/ngxson/wllama, tag 4.0.0) with one small patch in nix/wllama/. It is built from source with Nix; the build steps are in store/amo-review-notes.md in the source archive.
+wllama.wasm is llama.cpp compiled to WebAssembly by the wllama project (https://github.com/ngxson/wllama, tag 4.0.0) with one small patch and one compiler flag changed in nix/wllama/. It is built from source with Nix; the build steps are in store/amo-review-notes.md in the source archive.
 
 Data collection is declared as "none": page text is sent only to the server URL the user enters, which is not operated by the developer.
 ```
