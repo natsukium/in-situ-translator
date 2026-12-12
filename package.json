@@ -1,6 +1,6 @@
 {
   "name": "in-situ-translator",
-  "description": "Translate web pages in place while keeping layout and links intact. Runs privately in your browser or with your own server.",
+  "description": "Private AI page translation with no cloud. Runs in your browser, even offline, or on your own server. Keeps layout and links intact.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

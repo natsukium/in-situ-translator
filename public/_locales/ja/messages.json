@@ -3,7 +3,7 @@
     "message": "In Situ Translator"
   },
   "extDescription": {
-    "message": "レイアウトやリンクを崩さずWebページをその場で翻訳。ブラウザー内でのプライベート翻訳と自分の翻訳サーバーの両方に対応します。"
+    "message": "クラウドに送らないAIページ翻訳。ブラウザー内（オフラインでも可）か自分のサーバーで翻訳し、レイアウトやリンクも崩しません。"
   },
   "commandTogglePage": {
     "message": "ページを翻訳／原文に戻す"

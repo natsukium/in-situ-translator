@@ -3,7 +3,7 @@
     "message": "In Situ Translator"
   },
   "extDescription": {
-    "message": "Translate web pages in place while keeping layout and links intact. Runs privately in your browser or with your own server."
+    "message": "Private AI page translation with no cloud. Runs in your browser, even offline, or on your own server. Keeps layout and links intact."
   },
   "commandTogglePage": {
     "message": "Translate page / show original"

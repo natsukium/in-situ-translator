@@ -1,6 +1,6 @@
 # In Situ Translator
 
-Browser extension that translates web pages in place while preserving layout, links, and inline markup. Requests go to a self-hosted OpenAI-compatible server, with automatic fallback to [PLaMo 3 Translate 0.8B](https://huggingface.co/pfnet/plamo-3-translate-0.8b) running locally in the browser on WebGPU via a patched [wllama](https://github.com/ngxson/wllama) build.
+Browser extension that translates web pages in place, preserving layout, links, and inline markup, without sending page text to any cloud translation service. Translation runs either in the browser, with [PLaMo 3 Translate 0.8B](https://huggingface.co/pfnet/plamo-3-translate-0.8b) on WebGPU via a patched [wllama](https://github.com/ngxson/wllama) build, or on a self-hosted OpenAI-compatible server, with automatic fallback to the in-browser model when the server is unreachable. Once the model is downloaded, in-browser translation works offline. No account or API key is required, and there is no telemetry; see [PRIVACY.md](PRIVACY.md).
 
 Built with [WXT](https://wxt.dev/) and TypeScript from a single codebase targeting Chrome (MV3), Firefox desktop (MV2, 140+), and Firefox for Android (MV2, 142+, server-only).
 
