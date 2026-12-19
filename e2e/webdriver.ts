@@ -10,7 +10,14 @@ export const ADDON_UUID = "6a1d1d7e-0b6f-4c55-9d43-0d5b8d1f2a10";
 
 /** The build `pnpm test:e2e:firefox` and `pnpm test:e2e:android` make: `wxt zip -b firefox --mode e2e`. */
 export function addonZip(): string {
-  const zip = fs.existsSync(OUTPUT) && fs.readdirSync(OUTPUT).find((f) => f.endsWith("-firefox-e2e.zip"));
+  // Stale zips from earlier builds linger in .output; the newest one is the build just made.
+  const zips = fs.existsSync(OUTPUT)
+    ? fs
+        .readdirSync(OUTPUT)
+        .filter((f) => f.endsWith("-firefox-e2e.zip"))
+        .sort((a, b) => fs.statSync(path.join(OUTPUT, b)).mtimeMs - fs.statSync(path.join(OUTPUT, a)).mtimeMs)
+    : [];
+  const zip = zips[0];
   if (!zip) throw new Error("no Firefox e2e build in .output; run pnpm test:e2e:firefox");
   return path.join(OUTPUT, zip);
 }
