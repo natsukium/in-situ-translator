@@ -1,6 +1,7 @@
 import { browser } from "wxt/browser";
-import { respond, type Broadcast, type OffscreenRequest } from "@/lib/messages";
-import { downloadModel, localStatus, localTranslate, setLocalParallelism } from "@/lib/local/runtime";
+import { broadcastBenchmark, broadcastProgress } from "@/lib/engines/local";
+import { respond, type OffscreenRequest } from "@/lib/messages";
+import { downloadModel, localStatus, localTranslate, setLocalParallelism, startBenchmark } from "@/lib/local/runtime";
 
 const inFlight = new Map<number, AbortController>();
 /**
@@ -14,10 +15,10 @@ async function handle(msg: OffscreenRequest): Promise<unknown> {
     case "local-status":
       return localStatus();
     case "local-download":
-      return downloadModel((progress) => {
-        const message: Broadcast = { type: "local-progress", progress };
-        browser.runtime.sendMessage(message).catch(() => {});
-      });
+      return downloadModel(broadcastProgress);
+    case "local-benchmark":
+      startBenchmark(msg.counts, broadcastBenchmark);
+      return;
     case "local-configure":
       setLocalParallelism(msg.nParallel);
       return;

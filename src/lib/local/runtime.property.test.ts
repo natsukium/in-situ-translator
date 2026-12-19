@@ -42,6 +42,8 @@ vi.mock("@wllama/wllama", () => ({
     setCompat() {}
     createCompletion = vi.fn(async (args: { abortSignal?: AbortSignal }) => {
       this.active++;
+      const slots = this.loadParams!.n_parallel as number;
+      if (this.active > slots) violations.push(`${this.active} generations at once on an engine with ${slots} slot(s)`);
       try {
         switch (behavior) {
           case "ok":
@@ -49,10 +51,11 @@ vi.mock("@wllama/wllama", () => ({
           case "fail":
             throw new Error("boom");
           case "slow":
-            return new Promise<typeof OK>((resolve) => gates.push(() => resolve(OK)));
+            // Awaited, so `finally` sees the generation end, not its start.
+            return await new Promise<typeof OK>((resolve) => gates.push(() => resolve(OK)));
           case "abort":
             if (args.abortSignal?.aborted) throw new DOMException("aborted", "AbortError");
-            return new Promise<never>((_, reject) =>
+            return await new Promise<never>((_, reject) =>
               args.abortSignal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true }),
             );
         }
@@ -74,7 +77,7 @@ const clamp = (n: number) => Math.min(8, Math.max(1, Math.round(n) || 1));
 type Action = { kind: "parallelism"; n: number } | { kind: "translate" };
 
 describe("in-browser engine properties", () => {
-  it("never exits an engine with work in flight, never keeps two engines alive, loads each engine with a slot count requested before a translation, and exits every engine exactly once once idle", async () => {
+  it("never exits an engine with work in flight, never keeps two engines alive, never runs more generations than slots, loads each engine with a configured slot count, and exits every engine exactly once once idle", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.integer({ min: -2, max: 12 }),
@@ -95,13 +98,14 @@ describe("in-browser engine properties", () => {
           setLocalParallelism(initial);
 
           const pending: Promise<string>[] = [];
-          const requestedSlots = new Set<number>();
+          // A translation waiting for a free slot loads the engine with the slot count set by then.
+          const configuredSlots = new Set<number>([currentSlots]);
           for (const action of actions) {
             if (action.kind === "parallelism") {
               currentSlots = clamp(action.n);
+              configuredSlots.add(currentSlots);
               setLocalParallelism(action.n);
             } else {
-              requestedSlots.add(currentSlots);
               const controller = new AbortController();
               const p = localTranslate(request, controller.signal);
               if (kind === "abort") controller.abort(new DOMException("aborted", "AbortError"));
@@ -131,12 +135,13 @@ describe("in-browser engine properties", () => {
           expect(violations).toEqual([]);
           for (const engine of engines) {
             const slots = engine.loadParams!.n_parallel as number;
-            expect(requestedSlots).toContain(slots);
+            expect(configuredSlots).toContain(slots);
             expect(engine.loadParams).toMatchObject({ n_ctx: 4096 * slots });
           }
           for (const engine of engines) expect(engine.exit.mock.calls.length).toBeLessThanOrEqual(1);
-          // Each slot-count change can retire at most one engine.
-          expect(engines.length).toBeLessThanOrEqual(1 + actions.filter((a) => a.kind === "parallelism").length);
+          // Each slot-count change and each failed generation can retire at most one engine.
+          const failures = kind === "fail" ? actions.filter((a) => a.kind === "translate").length : 0;
+          expect(engines.length).toBeLessThanOrEqual(1 + actions.filter((a) => a.kind === "parallelism").length + failures);
 
           // Forcing the engine away, whichever slot count it has, exits each exactly once.
           setLocalParallelism(2);

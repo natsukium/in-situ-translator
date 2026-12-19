@@ -70,3 +70,24 @@ test("translates again after a page is closed in the middle of a generation", as
   // would wait out its ~2000 tokens, close to a minute.
   await expect(next.locator("h1")).toHaveText(JAPANESE, { timeout: 15_000 });
 });
+
+test("measures throughput for each slot count in the offscreen document", async ({ context, background, server }) => {
+  await downloadModel(context, background);
+  await configure(background, server, { engine: "local", serverUrl: UNREACHABLE, localConcurrency: 1 });
+  const options = await openOptions(context, background);
+  // The request only starts the measurement; its end arrives as a broadcast.
+  const results = await options.evaluate(
+    () =>
+      new Promise<{ nParallel: number; tokensPerSecond?: number; error?: string }[]>((resolve, reject) => {
+        chrome.runtime.onMessage.addListener((msg: { type: string; progress?: { done: boolean; results: never[]; error?: string } }) => {
+          if (msg.type !== "local-benchmark-progress" || !msg.progress!.done) return;
+          if (msg.progress!.error) reject(new Error(msg.progress!.error));
+          else resolve(msg.progress!.results);
+        });
+        void chrome.runtime.sendMessage({ type: "local-benchmark" });
+      }),
+  );
+  console.log(results.map((r) => `n=${r.nParallel}: ${r.tokensPerSecond?.toFixed(1) ?? r.error} tok/s`).join(", "));
+  expect(results.map((r) => r.nParallel)).toEqual([1, 2, 4, 8]);
+  for (const r of results) expect(r.tokensPerSecond).toBeGreaterThan(0);
+});

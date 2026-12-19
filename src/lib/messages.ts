@@ -1,5 +1,5 @@
 import type { TranslateRequest } from "./engines/types";
-import type { DownloadProgress, LocalStatus } from "./local/runtime";
+import type { BenchmarkProgress, BenchmarkResult, DownloadProgress, LocalStatus } from "./local/runtime";
 import type { PlaceholderShape } from "./segment";
 import type { Settings, SiteRule } from "./settings";
 import type { EngineKind } from "./translator";
@@ -43,6 +43,8 @@ export interface ContentState {
 export type BackgroundRequest =
   | { type: "local-status" }
   | { type: "local-download" }
+  /** Starts measuring in-browser throughput with each slot count; translations wait meanwhile. */
+  | { type: "local-benchmark" }
   | { type: "cache-clear" }
   | { type: "settings-update"; patch: Partial<Settings> }
   | { type: "site-rule"; hostname: string; rule: SiteRule | undefined }
@@ -57,11 +59,14 @@ export type OffscreenRequest = { target: "offscreen" } & (
   | { type: "local-status" }
   | { type: "local-download" }
   | { type: "local-configure"; nParallel: number }
+  | { type: "local-benchmark"; counts: number[] }
 );
 
-export type Broadcast = { type: "local-progress"; progress: DownloadProgress };
+export type Broadcast =
+  | { type: "local-progress"; progress: DownloadProgress }
+  | { type: "local-benchmark-progress"; progress: BenchmarkProgress };
 
-export type { EngineKind, LocalStatus };
+export type { BenchmarkResult, EngineKind, LocalStatus };
 
 /** How the background and the offscreen document answer a request: errors cross as messages. */
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };

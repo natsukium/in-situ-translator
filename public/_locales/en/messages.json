@@ -110,6 +110,27 @@
   "localParallelRequests": {
     "message": "Parallel requests (in-browser model)"
   },
+  "measureSpeed": {
+    "message": "Measure speed for each setting"
+  },
+  "benchmarkNote": {
+    "message": "Translates sample text with each number of parallel requests. Takes a minute or two, and page translation waits until it finishes."
+  },
+  "benchmarkRunning": {
+    "message": "Measuring with $1 parallel requests…"
+  },
+  "localParallelShort": {
+    "message": "Parallel requests"
+  },
+  "tokensPerSecond": {
+    "message": "Tokens per second"
+  },
+  "useThis": {
+    "message": "Use"
+  },
+  "inUse": {
+    "message": "In use"
+  },
   "engine": {
     "message": "Engine"
   },

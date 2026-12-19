@@ -56,6 +56,16 @@
         <button id="download" data-i18n="downloadModel">Download model (522 MiB)</button>
       </div>
       <progress id="download-progress" max="1" value="0" hidden></progress>
+      <div class="row">
+        <button id="benchmark" data-i18n="measureSpeed" disabled>Measure speed for each setting</button>
+      </div>
+      <p id="benchmark-status" class="muted" data-i18n="benchmarkNote">Translates sample text with each number of parallel requests. Takes a minute or two, and page translation waits until it finishes.</p>
+      <table id="benchmark-results" class="results" hidden>
+        <thead>
+          <tr><th data-i18n="localParallelShort">Parallel requests</th><th data-i18n="tokensPerSecond">Tokens per second</th><th></th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
       <p class="muted">
         <span data-i18n="modelLicenseBefore">The model is downloaded from Hugging Face and is subject to the </span><a href="https://plamo.preferredai.jp/info/plamo-community-license-en" target="_blank" rel="noreferrer">PLaMo Community License</a><span data-i18n="modelLicenseAfter">.</span>
       </p>
