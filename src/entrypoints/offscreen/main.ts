@@ -1,6 +1,6 @@
 import { browser } from "wxt/browser";
 import { respond, type Broadcast, type OffscreenRequest } from "@/lib/messages";
-import { downloadModel, localStatus, localTranslate } from "@/lib/local/runtime";
+import { downloadModel, localStatus, localTranslate, setLocalParallelism } from "@/lib/local/runtime";
 
 const inFlight = new Map<number, AbortController>();
 /**
@@ -18,6 +18,9 @@ async function handle(msg: OffscreenRequest): Promise<unknown> {
         const message: Broadcast = { type: "local-progress", progress };
         browser.runtime.sendMessage(message).catch(() => {});
       });
+    case "local-configure":
+      setLocalParallelism(msg.nParallel);
+      return;
     case "local-abort":
       if (inFlight.has(msg.id)) inFlight.get(msg.id)!.abort();
       else abortedEarly.add(msg.id);

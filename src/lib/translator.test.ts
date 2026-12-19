@@ -68,6 +68,50 @@ describe("Translator concurrency", () => {
     translator.reconfigure({ ...config, concurrency: 2 });
     await vi.waitFor(() => expect(started).toEqual(["a", "b"]));
   });
+
+  const unusedServer: TranslationEngine = {
+    id: async () => "server",
+    translate: async () => {
+      throw new Error("server must not be used in local mode");
+    },
+  };
+
+  it("runs one local request at a time by default", async () => {
+    const { engine, started } = gatedEngine();
+    const translator = new Translator({ mode: "local", server: unusedServer, local: engine, concurrency: 1 });
+    const signal = new AbortController().signal;
+    void translator.translate(req("a"), signal);
+    void translator.translate(req("b"), signal);
+    await vi.waitFor(() => expect(started).toEqual(["a"]));
+  });
+
+  it("runs localConcurrency local requests at once, and no more", async () => {
+    const { engine, started, release } = gatedEngine();
+    const translator = new Translator({ mode: "local", server: unusedServer, local: engine, concurrency: 1, localConcurrency: 2 });
+    const signal = new AbortController().signal;
+    const first = translator.translate(req("a"), signal);
+    const second = translator.translate(req("b"), signal);
+    const third = translator.translate(req("c"), signal);
+    await vi.waitFor(() => expect(started).toEqual(["a", "b"]));
+    release();
+    await first;
+    await vi.waitFor(() => expect(started).toEqual(["a", "b", "c"]));
+    release();
+    release();
+    await Promise.all([second, third]);
+  });
+
+  it("starts queued local requests as soon as reconfigure raises localConcurrency", async () => {
+    const { engine, started } = gatedEngine();
+    const config = { mode: "local" as const, server: unusedServer, local: engine, concurrency: 1 };
+    const translator = new Translator(config);
+    const signal = new AbortController().signal;
+    void translator.translate(req("a"), signal);
+    void translator.translate(req("b"), signal);
+    await vi.waitFor(() => expect(started).toEqual(["a"]));
+    translator.reconfigure({ ...config, localConcurrency: 2 });
+    await vi.waitFor(() => expect(started).toEqual(["a", "b"]));
+  });
 });
 
 describe("Translator cache", () => {

@@ -14,6 +14,8 @@ export interface Settings {
   /** How to prompt the server's model; `auto` picks from the model id. */
   profile: ProfileSetting;
   concurrency: number;
+  /** Simultaneous generations for the in-browser model; 1 is the safe default. */
+  localConcurrency: number;
   sourceLang: string;
   targetLang: string;
   engine: EngineMode;
@@ -30,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   model: "",
   profile: "auto",
   concurrency: 16,
+  localConcurrency: 1,
   sourceLang: "en",
   targetLang: "ja",
   engine: "auto",

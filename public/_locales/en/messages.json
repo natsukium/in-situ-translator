@@ -107,6 +107,9 @@
   "parallelRequests": {
     "message": "Parallel requests"
   },
+  "localParallelRequests": {
+    "message": "Parallel requests (in-browser model)"
+  },
   "engine": {
     "message": "Engine"
   },

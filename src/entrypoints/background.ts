@@ -13,6 +13,7 @@ import {
   type PortRequest,
   type PortResponse,
 } from "@/lib/messages";
+import { MAX_LOCAL_PARALLELISM } from "@/lib/local/runtime";
 import { changeSettings, getSettings, watchSettings, withLanguageRule, withSiteRule, type Settings } from "@/lib/settings";
 import { sendToTab } from "@/lib/tabs";
 import { Translator } from "@/lib/translator";
@@ -26,23 +27,53 @@ export default defineBackground({
     const localEngine = new LocalEngine(localHost);
     let settings: Settings | undefined;
     let translator: Translator | undefined;
+    let appliedLocalConcurrency = 1;
+    // Configuration applies one at a time, in arrival order: a slower host
+    // acknowledgement must not let an older callback overwrite a newer one.
+    let configuring: Promise<void> = Promise.resolve();
 
-    const configure = (s: Settings) => {
+    const applyConfigure = async (s: Settings, initial: boolean) => {
+      // A change that landed while the first read was in flight is newer than what that read returns.
+      if (initial && settings !== undefined) return;
       settings = s;
-      const config = {
-        mode: s.engine,
-        server: new ServerEngine(s.serverUrl, s.model, s.profile),
-        local: localEngine,
-        concurrency: s.concurrency,
+      // Normalize once: the runtime clamps n_parallel, but the limiter must be
+      // clamped here too, or a stored value above the maximum outruns the slots.
+      const next = Math.min(MAX_LOCAL_PARALLELISM, Math.max(1, Math.round(s.localConcurrency) || 1));
+      const apply = (localConcurrency: number) => {
+        const config = {
+          mode: s.engine,
+          server: new ServerEngine(s.serverUrl, s.model, s.profile),
+          local: localEngine,
+          concurrency: s.concurrency,
+          localConcurrency,
+        };
+        if (translator) translator.reconfigure(config);
+        else translator = new Translator(config);
       };
-      if (translator) translator.reconfigure(config);
-      else translator = new Translator(config);
+      // The engine loads with a fixed number of slots. Lower the limiter to the
+      // smaller of the old and new counts before touching the host, so queued
+      // requests released while the host switches never outrun the slots the
+      // engine being loaded will have; raise it only after the host acknowledges.
+      apply(Math.min(appliedLocalConcurrency, next));
+      try {
+        await localEngine.configure(next);
+        appliedLocalConcurrency = next;
+      } catch (e) {
+        console.warn("could not apply local parallelism", e);
+        // The host may have applied the change even though its acknowledgement
+        // was lost, so its slot count is unknown. Stay at the safe limit of
+        // one until a configuration is acknowledged.
+        appliedLocalConcurrency = 1;
+      }
+      apply(appliedLocalConcurrency);
     };
-    // A change that lands while the first read is in flight is newer than what that read returns.
-    const ready = getSettings().then((s) => {
-      if (!settings) configure(s);
-    });
-    watchSettings(configure);
+    const configure = (s: Settings, initial = false): Promise<void> => {
+      const run = configuring.then(() => applyConfigure(s, initial));
+      configuring = run.catch(() => {});
+      return run;
+    };
+    const ready = getSettings().then((s) => configure(s, true));
+    watchSettings((s) => void configure(s));
 
     browser.runtime.onConnect.addListener((port) => {
       if (port.name !== TRANSLATE_PORT) return;
@@ -63,6 +94,9 @@ export default defineBackground({
         };
         try {
           await ready;
+          // A settings change may have been applied after the initial read but
+          // still be in flight; wait for it so translator is the current one.
+          await configuring;
           const { translation, engine } = await translator!.translate(
             { text: msg.text, sourceLang: msg.sourceLang, targetLang: msg.targetLang, context: msg.context || undefined },
             controller.signal,

@@ -12,7 +12,7 @@ segment.ts   find blocks, serialise   port "translate"  one per page            
 dom.ts       apply / restore,           ▼                                          LocalEngine
              Ownership of nodes       Translator  route + fallback                   ├ Chrome: offscreen document ─┐
 page.ts      queue, visibility,         ├ Limiter(server, N)                         └ Firefox: background page ───┴─> runtime.ts (wllama, WebGPU)
-             mutations, port            ├ Limiter(local, 1)
+             mutations, port            ├ Limiter(local, L)
 tooltip.ts   original text on hover     └ cache.ts  IndexedDB, LRU
 picker.ts    element picker
 ```
@@ -31,7 +31,7 @@ Built with WXT (TypeScript), which targets Chrome (Manifest V3) and Firefox desk
 ### Background
 
 - **background.ts** builds the engines from settings, answers the port protocol, and handles one-shot requests from the popup and options page (model status, download, clearing the cache).
-- **translator.ts** (`Translator`) chooses an engine for each request. In `auto` mode it uses the server and, after an `EngineUnavailableError`, sends requests to the local engine for 30 s before trying the server again. Each engine has its own `Limiter`: the server one allows N concurrent requests, the local one allows 1 because all requests share a single GPU context. It validates every answer and every cache hit against the segment's placeholder shape before caching or returning it.
+- **translator.ts** (`Translator`) chooses an engine for each request. In `auto` mode it uses the server and, after an `EngineUnavailableError`, sends requests to the local engine for 30 s before trying the server again. Each engine has its own `Limiter`: the server one allows N concurrent requests, the local one allows L (`localConcurrency`, default 1) because all requests share a single GPU context. `L` must match the number of slots (`n_parallel`) the engine was loaded with, so the background applies the setting to the local host before raising the limiter; changing it with the engine loaded retires the engine, and the next translation loads a fresh one once the old one has finished its generations and exited, so two models never share the GPU. On Chrome the setting reaches the offscreen document with the next local request, so server-only use never starts the document. The context grows with the slots (4096 tokens each), because wllama shares one KV cache across them. Whether L > 1 is actually faster on WebGPU is unmeasured: the generations share one GPU and each slot costs its own KV cache. It validates every answer and every cache hit against the segment's placeholder shape before caching or returning it.
 - **engines/** implements `TranslationEngine { id(); translate(req, signal) }`. `ServerEngine` speaks HTTP. `LocalEngine` checks WebGPU and the downloaded model once, then forwards to a `LocalHost` (in-process or offscreen).
 - **profiles.ts** holds the model profiles (see below).
 - **settings.ts** keeps the settings in one `storage.sync` item, so every write replaces all of it. The popup and options page therefore send changes to the background, which applies them one at a time, each starting from the one before.
@@ -52,7 +52,7 @@ Built with WXT (TypeScript), which targets Chrome (Manifest V3) and Firefox desk
 - Apply followed by restore yields the original DOM, whatever the model returns and however the page edited the segment in between (dom.property.test.ts).
 - Only output that fits the placeholder shape is cached, served from the cache or applied. An empty answer, or one whose generation did not finish on its own, is never cached.
 - The cache key changes whenever anything that affects the output changes.
-- At most one local generation runs at a time, and a closed or cached page releases it.
+- At most `localConcurrency` local generations run at a time (1 by default), and a closed or cached page releases its slot.
 
 ## Model profiles
 

@@ -20,7 +20,8 @@ export class Firefox {
     const gecko = await Gecko.start({
       binary: process.env.FIREFOX,
       args: headless ? ["-headless"] : [],
-      prefs: { "dom.webgpu.enabled": true, "gfx.webgpu.ignore-blocklist": true },
+      // Firefox 162 on macOS exposes no adapter without force-enabled, even with the blocklist ignored.
+      prefs: { "dom.webgpu.enabled": true, "gfx.webgpu.ignore-blocklist": true, "gfx.webgpu.force-enabled": true },
     });
     await gecko.chrome(
       `gBrowser.selectedTab = gBrowser.addTab(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });`,

@@ -29,6 +29,12 @@ beforeEach(() => {
   sendMessage.mockReset();
 });
 
+describe("getSettings", () => {
+  it("defaults the in-browser parallelism to one", async () => {
+    await expect(getSettings()).resolves.toMatchObject({ localConcurrency: 1, concurrency: 16 });
+  });
+});
+
 describe("changeSettings", () => {
   it("keeps both of two changes made in quick succession", async () => {
     await Promise.all([changeSettings(() => ({ sourceLang: "fr" })), changeSettings(() => ({ targetLang: "de" }))]);

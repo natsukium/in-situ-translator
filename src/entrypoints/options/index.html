@@ -48,6 +48,10 @@
     <fieldset>
       <legend data-i18n="localModel">In-browser model (PLaMo 3 Translate 0.8B, WebGPU)</legend>
       <p id="local-status" class="muted" data-i18n="checking">Checking…</p>
+      <label class="field">
+        <span data-i18n="localParallelRequests">Parallel requests (in-browser model)</span>
+        <input type="number" id="local-concurrency" min="1" max="8" />
+      </label>
       <div class="row">
         <button id="download" data-i18n="downloadModel">Download model (522 MiB)</button>
       </div>

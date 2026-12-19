@@ -14,6 +14,8 @@ export interface TranslatorConfig {
   server: TranslationEngine;
   local: TranslationEngine | undefined;
   concurrency: number;
+  /** Simultaneous local generations; the local engine loads with this many slots. */
+  localConcurrency?: number;
 }
 
 /** `fallback` is the local engine standing in for a server that is unavailable. */
@@ -27,21 +29,24 @@ export interface TranslateResult {
 
 /**
  * Routes requests to the server, falling back to the in-browser engine while the
- * server is unreachable. The local engine runs one request at a time because it
- * shares a single GPU context.
+ * server is unreachable. The local engine shares a single GPU context, so its
+ * parallelism is capped by `localConcurrency` (1 by default) and must match the
+ * number of slots the engine was loaded with.
  */
 export class Translator {
   private serverLimiter: Limiter;
-  private localLimiter = new Limiter(1);
+  private localLimiter: Limiter;
   private serverDownUntil = 0;
 
   constructor(private config: TranslatorConfig) {
     this.serverLimiter = new Limiter(config.concurrency);
+    this.localLimiter = new Limiter(config.localConcurrency ?? 1);
   }
 
   reconfigure(config: TranslatorConfig): void {
     this.config = config;
     this.serverLimiter.setLimit(config.concurrency);
+    this.localLimiter.setLimit(config.localConcurrency ?? 1);
     this.serverDownUntil = 0;
   }
 
