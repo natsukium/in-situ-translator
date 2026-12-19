@@ -23,6 +23,9 @@ export const MAX_LOCAL_PARALLELISM = 8;
 
 let modelManager: ModelManager | undefined;
 let engine: Promise<Wllama> | undefined;
+/** Slots the settings ask for; a benchmark overrides `nParallel` until it ends. */
+let configuredParallel = 1;
+let benchmarking = false;
 /** Slots the next engine will load with; `n_parallel` is fixed at load time. */
 let nParallel = 1;
 /** Slots the engine promise (loading or loaded) was created with. */
@@ -85,9 +88,14 @@ function retire(p: Promise<Wllama>): void {
  * exited once its in-flight calls settle.
  */
 export function setLocalParallelism(n: number): void {
-  const next = Math.min(MAX_LOCAL_PARALLELISM, Math.max(1, Math.round(n) || 1));
+  configuredParallel = Math.min(MAX_LOCAL_PARALLELISM, Math.max(1, Math.round(n) || 1));
+  if (!benchmarking) applyParallelism(configuredParallel);
+}
+
+function applyParallelism(next: number): void {
   nParallel = next;
   if (engine !== undefined && engineParallel !== undefined && engineParallel !== next) retire(engine);
+  wakeWaiters();
 }
 
 /** Lazy, because Chrome's service worker imports this module but never runs the model. */
@@ -171,7 +179,12 @@ function getEngine(): Promise<Wllama> {
   return created;
 }
 
-export async function localTranslate(req: TranslateRequest, signal?: AbortSignal): Promise<string> {
+interface Generation {
+  text: string;
+  completionTokens: number;
+}
+
+async function generate(req: TranslateRequest, signal?: AbortSignal): Promise<Generation> {
   let current: Promise<Wllama> | undefined;
   try {
     current = getEngine();
@@ -186,7 +199,7 @@ export async function localTranslate(req: TranslateRequest, signal?: AbortSignal
       ...(signal ? { abortSignal: signal } : {}),
     });
     requireFinished(res.choices[0]?.finish_reason);
-    return plamoProfile.parse(res.choices[0]!.text);
+    return { text: plamoProfile.parse(res.choices[0]!.text), completionTokens: res.usage?.completion_tokens ?? 0 };
   } catch (e) {
     // A crashed wasm instance (e.g. after a lost GPU device) rejects every later call.
     // Retire it, but exit it only once no generation is still using it.
@@ -198,6 +211,162 @@ export async function localTranslate(req: TranslateRequest, signal?: AbortSignal
       if (left > 0) inFlight.set(current, left);
       else inFlight.delete(current);
       maybeExitRetired(current);
+      wakeWaiters();
     }
   }
+}
+
+/** Translations that started generating, which a benchmark waits out before it measures. */
+const translating = new Set<Promise<unknown>>();
+/** Translations waiting for a free slot; each is woken to check again. */
+const waiters = new Set<() => void>();
+
+function wakeWaiters(): void {
+  for (const wake of [...waiters]) wake();
+}
+
+/**
+ * Whether a translation may start generating now. The caller's limiter is not
+ * enough: a translation it admitted may wait out a measurement here, and the
+ * slot count can drop meanwhile.
+ */
+function slotFree(): boolean {
+  if (benchmarking) return false;
+  const current = engine !== undefined && !retired.has(engine) ? engine : undefined;
+  if (current === undefined) return true;
+  return (inFlight.get(current) ?? 0) < (engineParallel ?? nParallel);
+}
+
+function nextWake(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      waiters.delete(wake);
+      reject(signal!.reason);
+    };
+    const wake = () => {
+      waiters.delete(wake);
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    };
+    waiters.add(wake);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export async function localTranslate(req: TranslateRequest, signal?: AbortSignal): Promise<string> {
+  // The check and the start of generate() must share one synchronous step, or two waiters can take one slot.
+  while (!slotFree()) await nextWake(signal);
+  const run = generate(req, signal);
+  translating.add(run);
+  try {
+    return (await run).text;
+  } finally {
+    translating.delete(run);
+  }
+}
+
+export interface BenchmarkResult {
+  nParallel: number;
+  /** Generated tokens per second of wall time, summed over all slots. */
+  tokensPerSecond?: number;
+  /** Tokens generated in the timed part, over all slots. */
+  tokens?: number;
+  error?: string;
+}
+
+export interface BenchmarkProgress {
+  /** The slot count being measured; absent once the measurement is done. */
+  running?: number;
+  results: BenchmarkResult[];
+  done: boolean;
+  /** Why the measurement as a whole failed. */
+  error?: string;
+}
+
+/** Paragraph-sized inputs; 16 of them keep every slot count up to the maximum busy for whole rounds. */
+const BENCHMARK_TEXTS = [
+  "The weather is nice today, so we decided to walk to the station instead of taking the bus.",
+  "She reads a book every evening before going to bed, usually something about history.",
+  "The train arrives at eight o'clock, but it is often a few minutes late in winter.",
+  "We should buy some bread and milk on the way home, because the shop closes early on Sundays.",
+  "The mountains are covered in snow, and the road to the village has been closed since Monday.",
+  "He plays the piano after work to relax, and his neighbours say they enjoy listening.",
+  "The river flows through the valley and reaches the sea after about two hundred kilometres.",
+  "They visited the museum last weekend and spent most of the afternoon in the modern art wing.",
+  "The cat sleeps on the warm floor near the window whenever the sun comes out.",
+  "Please open the window, it is too hot in here and the air conditioner is broken again.",
+  "The library closes at nine in the evening, but the reading room stays open until midnight.",
+  "Birds sing in the trees in the morning, long before most people in the town wake up.",
+  "The new bridge will shorten the trip across the bay by almost half an hour.",
+  "Our team finished the project ahead of schedule, so the manager gave everyone a day off.",
+  "The recipe calls for three eggs, a cup of flour and a pinch of salt.",
+  "Scientists expect the comet to be visible to the naked eye for about two weeks.",
+];
+
+/**
+ * Measures translation throughput with each slot count in turn, on the same
+ * inputs, so the counts can be compared. Translations wait while it runs, and
+ * it starts only once those already generating have finished, since they would
+ * share the GPU. The configured slot count is restored afterwards.
+ */
+export async function benchmarkLocal(
+  counts: readonly number[],
+  onProgress?: (p: BenchmarkProgress) => void,
+): Promise<BenchmarkResult[]> {
+  if (benchmarking) throw new Error("a measurement is already running");
+  benchmarking = true;
+  const results: BenchmarkResult[] = [];
+  try {
+    if (!(await isModelCached())) throw new Error("local model is not downloaded");
+    await Promise.allSettled([...translating]);
+    for (const n of counts) {
+      onProgress?.({ running: n, results: [...results], done: false });
+      applyParallelism(n);
+      try {
+        // Loading the engine and the first generation's warm-up stay out of the timing.
+        await generate({ text: BENCHMARK_TEXTS[0]!, sourceLang: "en", targetLang: "ja" });
+        let next = 0;
+        let tokens = 0;
+        let failed = false;
+        const start = performance.now();
+        const worker = async () => {
+          while (!failed && next < BENCHMARK_TEXTS.length) {
+            const text = BENCHMARK_TEXTS[next++]!;
+            try {
+              // Not `tokens += (await ...)`: that reads `tokens` before the await, and the other workers' additions are lost.
+              const { completionTokens } = await generate({ text, sourceLang: "en", targetLang: "ja" });
+              tokens += completionTokens;
+            } catch (e) {
+              failed = true;
+              throw e;
+            }
+          }
+        };
+        // allSettled, not all: the next slot count must not start while a generation of this one still runs.
+        const failure = (await Promise.allSettled(Array.from({ length: n }, worker))).find((r) => r.status === "rejected");
+        if (failure) throw failure.reason;
+        results.push({ nParallel: n, tokensPerSecond: tokens / ((performance.now() - start) / 1000), tokens });
+      } catch (e) {
+        results.push({ nParallel: n, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    return results;
+  } finally {
+    benchmarking = false;
+    applyParallelism(configuredParallel);
+  }
+}
+
+/**
+ * Starts a measurement and returns at once; its end, results or failure, is
+ * reported through `onProgress` with `done` set. Throws if one is already running.
+ * A caller that waited for the end instead could outlive a Chrome service worker.
+ */
+export function startBenchmark(counts: readonly number[], onProgress: (p: BenchmarkProgress) => void): void {
+  if (benchmarking) throw new Error("a measurement is already running");
+  benchmarkLocal(counts, onProgress).then(
+    (results) => onProgress({ results, done: true }),
+    (e: unknown) => onProgress({ results: [], done: true, error: e instanceof Error ? e.message : String(e) }),
+  );
 }

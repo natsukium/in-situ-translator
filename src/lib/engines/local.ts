@@ -7,6 +7,8 @@ import {
   localStatus,
   localTranslate,
   setLocalParallelism,
+  startBenchmark,
+  type BenchmarkProgress,
   type DownloadProgress,
   type LocalStatus,
 } from "../local/runtime";
@@ -19,12 +21,17 @@ export interface LocalHost {
   /** Sets how many generations may run at once; a loaded engine reloads with the new count before its next request. */
   configure(nParallel: number): Promise<void>;
   translate(req: TranslateRequest, signal: AbortSignal): Promise<string>;
+  /** Starts a measurement; its progress and end are broadcast as `local-benchmark-progress`. */
+  benchmark(counts: number[]): Promise<void>;
 }
 
-function broadcastProgress(progress: DownloadProgress): void {
-  const message: Broadcast = { type: "local-progress", progress };
+export function broadcast(message: Broadcast): void {
   browser.runtime.sendMessage(message).catch(() => {});
 }
+
+export const broadcastProgress = (progress: DownloadProgress) => broadcast({ type: "local-progress", progress });
+export const broadcastBenchmark = (progress: BenchmarkProgress) =>
+  broadcast({ type: "local-benchmark-progress", progress });
 
 /** Firefox keeps a persistent background page with WebGPU, so the model runs in place. */
 export const inProcessHost: LocalHost = {
@@ -32,6 +39,7 @@ export const inProcessHost: LocalHost = {
   download: () => downloadModel(broadcastProgress),
   configure: async (nParallel) => setLocalParallelism(nParallel),
   translate: localTranslate,
+  benchmark: async (counts) => startBenchmark(counts, broadcastBenchmark),
 };
 
 /**
@@ -115,6 +123,7 @@ export function offscreenHost(): LocalHost {
   return {
     status: () => send<LocalStatus>({ target: "offscreen", type: "local-status" }),
     download: () => send<void>({ target: "offscreen", type: "local-download" }),
+    benchmark: (counts) => send<void>({ target: "offscreen", type: "local-benchmark", counts }),
     // Applied by the next send(), which reaches the document before any work:
     // creating the document here would start it for users who never run the model.
     configure: async (nParallel) => {

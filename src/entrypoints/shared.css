@@ -100,3 +100,24 @@ legend {
 progress {
   width: 100%;
 }
+
+table.results {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+table.results th,
+table.results td {
+  padding: 4px 12px 4px 0;
+  text-align: left;
+}
+
+table.results th {
+  font-weight: 500;
+  opacity: 0.7;
+  font-size: 12px;
+}
+
+table.results tr.best td:nth-child(2) {
+  font-weight: 600;
+}

@@ -110,6 +110,27 @@
   "localParallelRequests": {
     "message": "同時リクエスト数（ブラウザー内モデル）"
   },
+  "measureSpeed": {
+    "message": "設定ごとの速度を計測"
+  },
+  "benchmarkNote": {
+    "message": "サンプル文を同時リクエスト数ごとに翻訳して速度を比べます。1〜2 分かかり、その間ページの翻訳は待機します。"
+  },
+  "benchmarkRunning": {
+    "message": "同時リクエスト数 $1 で計測中…"
+  },
+  "localParallelShort": {
+    "message": "同時リクエスト数"
+  },
+  "tokensPerSecond": {
+    "message": "トークン/秒"
+  },
+  "useThis": {
+    "message": "使う"
+  },
+  "inUse": {
+    "message": "使用中"
+  },
   "engine": {
     "message": "翻訳エンジン"
   },

@@ -1,6 +1,13 @@
 import { browser } from "wxt/browser";
 import { localizeDocument, t } from "@/lib/i18n";
-import { unwrap, type BackgroundRequest, type Broadcast, type LocalStatus, type Reply } from "@/lib/messages";
+import {
+  unwrap,
+  type BackgroundRequest,
+  type BenchmarkResult,
+  type Broadcast,
+  type LocalStatus,
+  type Reply,
+} from "@/lib/messages";
 import { ServerEngine } from "@/lib/engines/server";
 import type { ProfileSetting } from "@/lib/profiles";
 import { getSettings, updateSettings, type EngineMode } from "@/lib/settings";
@@ -53,10 +60,13 @@ concurrency.addEventListener("change", () => {
 
 const localConcurrency = $<HTMLInputElement>("local-concurrency");
 localConcurrency.value = String(settings.localConcurrency ?? 1);
-localConcurrency.addEventListener("change", () => {
-  const n = Math.min(8, Math.max(1, Math.round(Number(localConcurrency.value)) || 1));
+const setLocalConcurrency = (n: number) => {
   localConcurrency.value = String(n);
   void updateSettings({ localConcurrency: n });
+  renderBenchmark();
+};
+localConcurrency.addEventListener("change", () => {
+  setLocalConcurrency(Math.min(8, Math.max(1, Math.round(Number(localConcurrency.value)) || 1)));
 });
 
 for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="engine"]')) {
@@ -67,6 +77,46 @@ for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="eng
 const localStatus = $("local-status");
 const download = $<HTMLButtonElement>("download");
 const progress = $<HTMLProgressElement>("download-progress");
+const benchmark = $<HTMLButtonElement>("benchmark");
+const benchmarkStatus = $("benchmark-status");
+const benchmarkTable = $<HTMLTableElement>("benchmark-results");
+let benchmarkResults: BenchmarkResult[] = [];
+let benchmarkRunning = false;
+let modelCached = false;
+/** Whether a progress broadcast arrived since this tab's last click; it outranks the click's own reply. */
+let heardProgress = false;
+
+function setBenchmarkRunning(running: boolean): void {
+  benchmarkRunning = running;
+  benchmark.disabled = running || !modelCached;
+}
+
+function renderBenchmark(): void {
+  const body = benchmarkTable.tBodies[0]!;
+  body.replaceChildren();
+  benchmarkTable.hidden = benchmarkResults.length === 0;
+  const best = Math.max(...benchmarkResults.map((r) => r.tokensPerSecond ?? 0));
+  for (const r of benchmarkResults) {
+    const row = body.insertRow();
+    row.dataset.parallel = String(r.nParallel);
+    row.classList.toggle("best", r.tokensPerSecond !== undefined && r.tokensPerSecond === best);
+    row.insertCell().textContent = String(r.nParallel);
+    row.insertCell().textContent =
+      r.tokensPerSecond !== undefined ? r.tokensPerSecond.toFixed(1) : t("failed", r.error ?? "");
+    const action = row.insertCell();
+    if (r.tokensPerSecond === undefined) continue;
+    if (localConcurrency.value === String(r.nParallel)) {
+      action.textContent = t("inUse");
+      action.className = "muted";
+    } else {
+      const use = document.createElement("button");
+      use.textContent = t("useThis");
+      use.disabled = benchmarkRunning;
+      use.addEventListener("click", () => setLocalConcurrency(r.nParallel));
+      action.append(use);
+    }
+  }
+}
 
 async function refreshLocal(): Promise<void> {
   try {
@@ -77,6 +127,8 @@ async function refreshLocal(): Promise<void> {
     } else {
       localStatus.textContent = s.cached ? t("modelReady") : t("modelNotDownloaded");
       download.disabled = s.cached;
+      modelCached = s.cached;
+      setBenchmarkRunning(benchmarkRunning);
     }
   } catch (e) {
     localStatus.textContent = t("unavailable", e instanceof Error ? e.message : String(e));
@@ -85,6 +137,17 @@ async function refreshLocal(): Promise<void> {
 }
 
 browser.runtime.onMessage.addListener((msg: Broadcast) => {
+  // Every options tab follows the measurement, whichever one started it.
+  if (msg.type === "local-benchmark-progress") {
+    const { running, results, done, error } = msg.progress;
+    heardProgress = true;
+    setBenchmarkRunning(!done);
+    if (!done || results.length > 0) benchmarkResults = results;
+    if (error !== undefined) benchmarkStatus.textContent = t("failed", error);
+    else benchmarkStatus.textContent = done ? t("benchmarkNote") : t("benchmarkRunning", String(running));
+    renderBenchmark();
+    return;
+  }
   if (msg.type !== "local-progress") return;
   const { loadedBytes, totalBytes } = msg.progress;
   if (loadedBytes !== undefined && totalBytes) {
@@ -106,6 +169,21 @@ download.addEventListener("click", async () => {
   }
   progress.hidden = true;
   await refreshLocal();
+});
+
+benchmark.addEventListener("click", async () => {
+  heardProgress = false;
+  setBenchmarkRunning(true);
+  benchmarkResults = [];
+  renderBenchmark();
+  try {
+    await ask<void>({ type: "local-benchmark" });
+  } catch (e) {
+    // Rejected because another tab's measurement is running: its broadcasts already set the state.
+    if (heardProgress) return;
+    setBenchmarkRunning(false);
+    benchmarkStatus.textContent = t("failed", e instanceof Error ? e.message : String(e));
+  }
 });
 
 $("clear-cache").addEventListener("click", async () => {

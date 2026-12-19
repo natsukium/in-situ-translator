@@ -149,6 +149,7 @@ describe("LocalEngine.configure", () => {
       download: vi.fn(),
       configure: vi.fn(async () => {}),
       translate: vi.fn(),
+      benchmark: vi.fn(),
     };
     await new LocalEngine(host).configure(2);
     expect(host.configure).toHaveBeenCalledOnce();

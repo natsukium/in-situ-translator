@@ -10,6 +10,7 @@ interface FakeEngine {
 const engines: FakeEngine[] = [];
 let loadModel: () => Promise<void>;
 let completions: (() => Promise<unknown>)[] = [];
+let cachedModels: { url: string }[] = [];
 
 const OK = async () => ({ choices: [{ text: "訳", finish_reason: "stop" }] });
 
@@ -18,6 +19,7 @@ vi.mock("@wllama/wllama", () => ({
   LoggerWithoutDebug: {},
   ModelManager: class {
     getModelOrDownload = async () => ({});
+    getModels = async () => cachedModels;
   },
   Wllama: class {
     loadParams: Record<string, unknown> | undefined;
@@ -34,12 +36,14 @@ vi.mock("@wllama/wllama", () => ({
   },
 }));
 
-const { ENGINE_LOAD_TIMEOUT_MS, localTranslate, setLocalParallelism } = await import("./runtime");
+const { ENGINE_LOAD_TIMEOUT_MS, benchmarkLocal, localTranslate, setLocalParallelism, startBenchmark } = await import("./runtime");
+const { LOCAL_MODEL_URL } = await import("./model");
 const request = { text: "Hello", sourceLang: "en", targetLang: "ja" };
 
 afterEach(async () => {
   vi.useRealTimers();
   completions = [];
+  cachedModels = [];
   // Force the loaded engine (if any) away, whichever slot count it has, and
   // leave the default of one slot for the next test.
   setLocalParallelism(2);
@@ -211,6 +215,7 @@ describe("in-browser engine failure", () => {
 
   it("does not throw the engine away while another generation is still in flight", async () => {
     loadModel = async () => {};
+    setLocalParallelism(2);
     let release!: () => void;
     completions = [
       async () => {
@@ -229,5 +234,207 @@ describe("in-browser engine failure", () => {
     // And the next translation starts a fresh engine.
     await expect(localTranslate(request)).resolves.toBe("訳");
     expect(engines).toHaveLength(2);
+  });
+});
+
+describe("in-browser throughput measurement", () => {
+  const withTokens = (n: number) => async () => ({ choices: [{ text: "訳", finish_reason: "stop" }], usage: { completion_tokens: n } });
+
+  it("measures each slot count on an engine loaded with that count", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    completions = Array.from({ length: 40 }, () => withTokens(10));
+    const results = await benchmarkLocal([1, 2]);
+    expect(results.map((r) => r.nParallel)).toEqual([1, 2]);
+    for (const r of results) expect(r.tokensPerSecond).toBeGreaterThan(0);
+    expect(engines.map((e) => e.loadParams?.n_parallel)).toEqual([1, 2]);
+  });
+
+  it("counts every generated token when the slots generate at once", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    completions = Array.from({ length: 17 }, () => async () => {
+      await new Promise((r) => setTimeout(r, 1));
+      return { choices: [{ text: "訳", finish_reason: "stop" }], usage: { completion_tokens: 10 } };
+    });
+    const [result] = await benchmarkLocal([4]);
+    // The first of the 17 generations warms the engine up and is not counted.
+    expect(result!.tokens).toBe(16 * 10);
+  });
+
+  it("runs as many generations at once as the slot count being measured", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    let running = 0;
+    let peak = 0;
+    completions = Array.from({ length: 40 }, () => async () => {
+      peak = Math.max(peak, ++running);
+      await new Promise((r) => setTimeout(r, 1));
+      running--;
+      return { choices: [{ text: "訳", finish_reason: "stop" }], usage: { completion_tokens: 1 } };
+    });
+    await benchmarkLocal([4]);
+    expect(peak).toBe(4);
+  });
+
+  it("goes back to the configured slot count afterwards", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    setLocalParallelism(2);
+    await benchmarkLocal([4]);
+    await expect(localTranslate(request)).resolves.toBe("訳");
+    expect(engines.at(-1)!.loadParams).toMatchObject({ n_parallel: 2 });
+  });
+
+  it("applies a slot-count change made during the measurement only after it ends", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    const measuring = benchmarkLocal([4]);
+    setLocalParallelism(3);
+    await measuring;
+    expect(engines.map((e) => e.loadParams?.n_parallel)).toEqual([4]);
+    await expect(localTranslate(request)).resolves.toBe("訳");
+    expect(engines.at(-1)!.loadParams).toMatchObject({ n_parallel: 3 });
+  });
+
+  it("holds translations until the measurement ends", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    let measured = false;
+    const measuring = benchmarkLocal([2]).then(() => (measured = true));
+    const translated = localTranslate(request).then(() => measured);
+    await measuring;
+    await expect(translated).resolves.toBe(true);
+  });
+
+  it("starts measuring only once translations already generating have finished", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    let release!: () => void;
+    completions = [() => new Promise((r) => (release = () => r({ choices: [{ text: "訳", finish_reason: "stop" }] })))];
+    const translating = localTranslate(request);
+    await vi.waitFor(() => expect(engines[0]?.createCompletion).toHaveBeenCalledOnce());
+    const measuring = benchmarkLocal([2]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(engines).toHaveLength(1);
+    release();
+    await translating;
+    await measuring;
+    expect(engines[1]!.loadParams).toMatchObject({ n_parallel: 2 });
+  });
+
+  it("lets a translation waiting for the measurement be cancelled", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    const measuring = benchmarkLocal([1]);
+    const controller = new AbortController();
+    const translated = localTranslate(request, controller.signal);
+    controller.abort(new DOMException("scrolled away", "AbortError"));
+    await expect(translated).rejects.toThrow("scrolled away");
+    await measuring;
+  });
+
+  it("reports a slot count that fails and still measures the rest", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    completions = [async () => Promise.reject(new Error("device lost"))];
+    const results = await benchmarkLocal([1, 2]);
+    expect(results[0]).toEqual({ nParallel: 1, error: "device lost" });
+    expect(results[1]!.tokensPerSecond).toBeDefined();
+  });
+
+  it("refuses to run before the model is downloaded", async () => {
+    await expect(benchmarkLocal([1])).rejects.toThrow(/not downloaded/);
+    expect(engines).toHaveLength(0);
+  });
+
+  it("refuses a second measurement while one is running", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    const first = benchmarkLocal([1]);
+    await expect(benchmarkLocal([1])).rejects.toThrow(/already running/);
+    await first;
+  });
+
+  it("reports the end of a started measurement, with its results, to every listener", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    const progress: { running?: number; done: boolean; results: unknown[] }[] = [];
+    const ended = new Promise<void>((resolve) =>
+      startBenchmark([1, 2], (p) => {
+        progress.push(p);
+        if (p.done) resolve();
+      }),
+    );
+    await ended;
+    expect(progress.map((p) => p.running)).toEqual([1, 2, undefined]);
+    expect(progress.at(-1)!.results).toHaveLength(2);
+  });
+
+  it("reports a started measurement that cannot run as ended with an error", async () => {
+    const ended = new Promise<{ done: boolean; error?: string }>((resolve) =>
+      startBenchmark([1], (p) => p.done && resolve(p)),
+    );
+    await expect(ended).resolves.toMatchObject({ done: true, error: expect.stringMatching(/not downloaded/) });
+  });
+
+  it("refuses at once to start a measurement while one is running", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    const first = benchmarkLocal([1]);
+    expect(() => startBenchmark([1], () => {})).toThrow(/already running/);
+    await first;
+  });
+
+  it("starts no more waiting translations than the restored slot count, even after it dropped during the measurement", async () => {
+    loadModel = async () => {};
+    cachedModels = [{ url: LOCAL_MODEL_URL }];
+    setLocalParallelism(8);
+    const measuring = benchmarkLocal([2]);
+    const waiting = Array.from({ length: 8 }, () => localTranslate(request));
+    setLocalParallelism(1);
+    await measuring;
+    let running = 0;
+    let peak = 0;
+    completions = Array.from({ length: 8 }, () => async () => {
+      peak = Math.max(peak, ++running);
+      await new Promise((r) => setTimeout(r, 1));
+      running--;
+      return { choices: [{ text: "訳", finish_reason: "stop" }] };
+    });
+    await Promise.all(waiting);
+    expect(peak).toBe(1);
+  });
+});
+
+describe("in-browser engine slots", () => {
+  it("runs no more generations at once than the engine has slots", async () => {
+    loadModel = async () => {};
+    setLocalParallelism(2);
+    let running = 0;
+    let peak = 0;
+    completions = Array.from({ length: 6 }, () => async () => {
+      peak = Math.max(peak, ++running);
+      await new Promise((r) => setTimeout(r, 1));
+      running--;
+      return { choices: [{ text: "訳", finish_reason: "stop" }] };
+    });
+    await Promise.all(Array.from({ length: 6 }, () => localTranslate(request)));
+    expect(peak).toBe(2);
+  });
+
+  it("lets a translation waiting for a slot be cancelled", async () => {
+    loadModel = async () => {};
+    let release!: () => void;
+    completions = [() => new Promise((r) => (release = () => r({ choices: [{ text: "訳", finish_reason: "stop" }] })))];
+    const first = localTranslate(request);
+    await vi.waitFor(() => expect(engines[0]?.createCompletion).toHaveBeenCalledOnce());
+    const controller = new AbortController();
+    const second = localTranslate(request, controller.signal);
+    controller.abort(new DOMException("scrolled away", "AbortError"));
+    await expect(second).rejects.toThrow("scrolled away");
+    release();
+    await first;
+    expect(engines[0]!.createCompletion).toHaveBeenCalledOnce();
   });
 });

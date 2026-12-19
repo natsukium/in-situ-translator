@@ -14,6 +14,8 @@ import {
   type PortResponse,
 } from "@/lib/messages";
 import { MAX_LOCAL_PARALLELISM } from "@/lib/local/runtime";
+
+const BENCHMARK_COUNTS = [1, 2, 4, MAX_LOCAL_PARALLELISM];
 import { changeSettings, getSettings, watchSettings, withLanguageRule, withSiteRule, type Settings } from "@/lib/settings";
 import { sendToTab } from "@/lib/tabs";
 import { Translator } from "@/lib/translator";
@@ -142,6 +144,8 @@ export default defineBackground({
             return localHost.status();
           case "local-download":
             return localHost.download();
+          case "local-benchmark":
+            return localHost.benchmark(BENCHMARK_COUNTS);
           case "cache-clear":
             return cacheClear();
         }
