@@ -41,10 +41,16 @@ export const inProcessHost: LocalHost = {
 export function offscreenHost(): LocalHost {
   let nextId = 0;
   let creating: Promise<void> | undefined;
+  // The slot count the document should run with. A recreated document starts
+  // from the runtime default of one slot, so it must be reapplied before work.
+  let desired = 1;
+  let configuredForDocument = false;
 
   const ensureDocument = async () => {
     const offscreen = browser.offscreen;
     if (await offscreen.hasDocument()) return;
+    configuredForDocument = false;
+    docGeneration++;
     creating ??= offscreen
       .createDocument({
         url: "offscreen.html",
@@ -57,8 +63,7 @@ export function offscreenHost(): LocalHost {
     await creating;
   };
 
-  const send = async <T>(message: OffscreenRequest): Promise<T> => {
-    await ensureDocument();
+  const sendWithRetry = async <T>(message: OffscreenRequest): Promise<T> => {
     let failure: unknown;
     // createDocument resolves before the document's module script has registered its
     // listener. A message sent in that window resolves with no reply when another extension
@@ -74,10 +79,48 @@ export function offscreenHost(): LocalHost {
     throw new Error(`offscreen document did not respond${failure ? `: ${String(failure)}` : ""}`);
   };
 
+  // Configuration applications are serialized, and each carries the generation
+  // of the `desired` value it applies and of the document it targets. An
+  // application superseded by a newer `configure()` or by a recreated
+  // document is skipped, and its acknowledgement never marks the replacement
+  // document configured.
+  let configChain: Promise<void> = Promise.resolve();
+  let configGeneration = 0;
+  let docGeneration = 0;
+  const applyConfiguration = (nParallel: number, generation: number, docGen: number): Promise<void> => {
+    const run = configChain.then(async () => {
+      if (generation !== configGeneration || docGen !== docGeneration) return;
+      await sendWithRetry({ target: "offscreen", type: "local-configure", nParallel });
+      if (generation === configGeneration && docGen === docGeneration) configuredForDocument = true;
+    });
+    configChain = run.catch(() => {});
+    return run;
+  };
+
+  const send = async <T>(message: OffscreenRequest): Promise<T> => {
+    // Do not send work until an application for the current setting and
+    // document has succeeded; a skipped application may mean a newer one
+    // is still queued behind it.
+    for (;;) {
+      await ensureDocument();
+      if (configuredForDocument) break;
+      const gen = docGeneration;
+      await applyConfiguration(desired, configGeneration, gen);
+      await configChain;
+      if (configuredForDocument && docGeneration === gen) break;
+    }
+    return sendWithRetry(message);
+  };
+
   return {
     status: () => send<LocalStatus>({ target: "offscreen", type: "local-status" }),
     download: () => send<void>({ target: "offscreen", type: "local-download" }),
-    configure: (nParallel) => send<void>({ target: "offscreen", type: "local-configure", nParallel }),
+    configure: async (nParallel) => {
+      desired = nParallel;
+      configGeneration++;
+      await ensureDocument();
+      await applyConfiguration(nParallel, configGeneration, docGeneration);
+    },
     translate: async (req, signal) => {
       signal.throwIfAborted();
       const id = nextId++;

@@ -29,8 +29,45 @@ describe("offscreen host", () => {
     expect(browser.runtime.sendMessage).toHaveBeenCalledWith({ target: "offscreen", type: "local-configure", nParallel: 3 });
   });
 
+  it("reapplies the slot count to a newly created document before sending work to it", async () => {
+    // hasDocument stays false (the beforeEach default): every send recreates the document.
+    browser.runtime.sendMessage.mockResolvedValue({ ok: true, value: STATUS });
+    const host = offscreenHost();
+    await host.configure(3);
+    browser.runtime.sendMessage.mockClear();
+    await expect(host.status()).resolves.toEqual(STATUS);
+    // The document was recreated, so the slot count is applied again first.
+    expect(browser.runtime.sendMessage.mock.calls.map(([msg]) => msg)).toEqual([
+      { target: "offscreen", type: "local-configure", nParallel: 3 },
+      { target: "offscreen", type: "local-status" },
+    ]);
+  });
+
+  it("does not let a stale reapplication retry undo a newer configuration", async () => {
+    // The first two document checks create documents A and B; afterwards one exists.
+    browser.offscreen.hasDocument.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true);
+    const calls: { type: string; nParallel?: number }[] = [];
+    browser.runtime.sendMessage.mockImplementation(async (msg: { type: string; nParallel?: number }) => {
+      calls.push(msg);
+      // The first configuration (the reapplication) is unanswered once, so its
+      // retry lands after configure(3) has been issued.
+      if (msg.type === "local-configure" && calls.filter((c) => c.type === "local-configure").length === 1) return undefined;
+      return { ok: true, value: msg.type === "local-status" ? STATUS : undefined };
+    });
+    const host = offscreenHost();
+    const status = host.status();
+    // Let the reapplication for one slot start (and be left unanswered) first.
+    await new Promise((r) => setTimeout(r, 10));
+    await host.configure(3);
+    await expect(status).resolves.toEqual(STATUS);
+    const configures = calls.filter((c) => c.type === "local-configure");
+    expect(configures.at(-1)).toMatchObject({ nParallel: 3 });
+    expect(configures.map((c) => c.nParallel)).toEqual([1, 1, 3]);
+  });
+
   it("waits for a new offscreen document that nothing else would answer for", async () => {
     browser.runtime.sendMessage
+      .mockResolvedValueOnce({ ok: true, value: undefined }) // local-configure
       .mockRejectedValueOnce(new Error("Could not establish connection. Receiving end does not exist."))
       .mockResolvedValueOnce({ ok: true, value: STATUS });
     await expect(offscreenHost().status()).resolves.toEqual(STATUS);
@@ -38,7 +75,10 @@ describe("offscreen host", () => {
   });
 
   it("waits for a new offscreen document while another extension page leaves the message unanswered", async () => {
-    browser.runtime.sendMessage.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ ok: true, value: STATUS });
+    browser.runtime.sendMessage
+      .mockResolvedValueOnce({ ok: true, value: undefined }) // local-configure
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ ok: true, value: STATUS });
     await expect(offscreenHost().status()).resolves.toEqual(STATUS);
   });
 

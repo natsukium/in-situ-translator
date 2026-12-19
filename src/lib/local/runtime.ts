@@ -25,32 +25,44 @@ let modelManager: ModelManager | undefined;
 let engine: Promise<Wllama> | undefined;
 /** Slots the next engine will load with; `n_parallel` is fixed at load time. */
 let nParallel = 1;
-/** Slots the loaded engine actually has, once it has finished loading. */
-let loadedNParallel: number | undefined;
-/** `localTranslate` calls currently between the engine lookup and their reply. */
-let inFlight = 0;
-/** An engine a non-abort error has condemned, to exit once its last generation settles. */
-let poisoned: Promise<Wllama> | undefined;
+/** Slots the engine promise (loading or loaded) was created with. */
+let engineParallel: number | undefined;
+/**
+ * Engines no new work may start on: retired by a slot-count change or a
+ * non-abort failure. Each is exited once its own in-flight calls settle, so
+ * a generation already running on it is never cut short, and retiring one
+ * never loses track of another.
+ */
+const retired = new Set<Promise<Wllama>>();
+/** `localTranslate` calls currently between the engine lookup and their reply, per engine. */
+const inFlight = new Map<Promise<Wllama>, number>();
+
+function maybeExitRetired(p: Promise<Wllama>): void {
+  if (!retired.has(p) || (inFlight.get(p) ?? 0) > 0) return;
+  retired.delete(p);
+  if (engine === p) {
+    engine = undefined;
+    engineParallel = undefined;
+  }
+  void p.then((wllama) => wllama.exit()).catch(() => {});
+}
+
+function retire(p: Promise<Wllama>): void {
+  if (p !== engine && !retired.has(p)) return;
+  retired.add(p);
+  maybeExitRetired(p);
+}
 
 /**
- * Changes how many generations the local engine may run at once. If an engine is
- * already loaded with a different number of slots, it is thrown away and the next
- * translation loads a fresh one; a not-yet-loaded engine just takes the new value.
+ * Changes how many generations the local engine may run at once. An engine
+ * created with a different slot count is retired (including one still loading):
+ * new translations load a fresh engine with the new count, and the old one is
+ * exited once its in-flight calls settle.
  */
 export function setLocalParallelism(n: number): void {
   const next = Math.min(MAX_LOCAL_PARALLELISM, Math.max(1, Math.round(n) || 1));
-  if (next === nParallel && loadedNParallel === undefined) {
-    nParallel = next;
-    return;
-  }
   nParallel = next;
-  if (engine !== undefined && loadedNParallel !== undefined && loadedNParallel !== next) {
-    const old = engine;
-    engine = undefined;
-    poisoned = undefined;
-    loadedNParallel = undefined;
-    void old.then((wllama) => wllama.exit()).catch(() => {});
-  }
+  if (engine !== undefined && engineParallel !== undefined && engineParallel !== next) retire(engine);
 }
 
 /** Lazy, because Chrome's service worker imports this module but never runs the model. */
@@ -76,6 +88,7 @@ export async function downloadModel(onProgress: (p: DownloadProgress) => void): 
 
 async function createEngine(): Promise<Wllama> {
   const parallel = nParallel;
+  engineParallel = parallel;
   const wllama = new Wllama(
     { default: browser.runtime.getURL("/wllama.wasm") },
     { logger: LoggerWithoutDebug, modelManager: models() },
@@ -112,24 +125,29 @@ async function createEngine(): Promise<Wllama> {
   } finally {
     clearTimeout(timer);
   }
-  loadedNParallel = parallel;
   return wllama;
 }
 
 function getEngine(): Promise<Wllama> {
-  engine ??= createEngine().catch((e) => {
-    engine = undefined;
-    loadedNParallel = undefined;
+  if (engine !== undefined && !retired.has(engine)) return engine;
+  const created = createEngine().catch((e) => {
+    // Only clear the slots this promise still owns; a newer engine may have replaced it.
+    if (engine === created) {
+      engine = undefined;
+      engineParallel = undefined;
+    }
+    retired.delete(created);
     throw e;
   });
-  return engine;
+  engine = created;
+  return created;
 }
 
 export async function localTranslate(req: TranslateRequest, signal?: AbortSignal): Promise<string> {
-  inFlight++;
   let current: Promise<Wllama> | undefined;
   try {
     current = getEngine();
+    inFlight.set(current, (inFlight.get(current) ?? 0) + 1);
     const wllama = await current;
     const request = plamoProfile.request(req);
     const res = await wllama.createCompletion({
@@ -143,19 +161,15 @@ export async function localTranslate(req: TranslateRequest, signal?: AbortSignal
     return plamoProfile.parse(res.choices[0]!.text);
   } catch (e) {
     // A crashed wasm instance (e.g. after a lost GPU device) rejects every later call.
-    // Remember it, but only throw it away once no generation is still using it.
-    if (!(e instanceof Error && e.name === "AbortError") && current !== undefined && engine === current) {
-      poisoned = current;
-    }
+    // Retire it, but exit it only once no generation is still using it.
+    if (!(e instanceof Error && e.name === "AbortError") && current !== undefined) retire(current);
     throw e;
   } finally {
-    inFlight--;
-    if (inFlight === 0 && poisoned !== undefined && engine === poisoned) {
-      const old = poisoned;
-      poisoned = undefined;
-      engine = undefined;
-      loadedNParallel = undefined;
-      void old.then((wllama) => wllama.exit()).catch(() => {});
+    if (current !== undefined) {
+      const left = (inFlight.get(current) ?? 1) - 1;
+      if (left > 0) inFlight.set(current, left);
+      else inFlight.delete(current);
+      maybeExitRetired(current);
     }
   }
 }
