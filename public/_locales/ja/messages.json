@@ -107,6 +107,9 @@
   "parallelRequests": {
     "message": "同時リクエスト数"
   },
+  "localParallelRequests": {
+    "message": "同時リクエスト数（ブラウザー内モデル）"
+  },
   "engine": {
     "message": "翻訳エンジン"
   },
