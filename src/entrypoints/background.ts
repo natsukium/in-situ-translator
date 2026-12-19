@@ -26,23 +26,36 @@ export default defineBackground({
     const localEngine = new LocalEngine(localHost);
     let settings: Settings | undefined;
     let translator: Translator | undefined;
+    let appliedLocalConcurrency = 1;
 
-    const configure = (s: Settings) => {
+    const configure = async (s: Settings) => {
       settings = s;
+      // The engine loads with a fixed number of slots, so apply the parallelism
+      // setting first; if the host refuses it, keep the previous limit instead
+      // of letting the limiter outrun the slots the loaded engine has.
+      let localConcurrency = s.localConcurrency;
+      try {
+        await localEngine.configure(s.localConcurrency);
+        appliedLocalConcurrency = s.localConcurrency;
+      } catch (e) {
+        console.warn("could not apply local parallelism", e);
+        localConcurrency = appliedLocalConcurrency;
+      }
       const config = {
         mode: s.engine,
         server: new ServerEngine(s.serverUrl, s.model, s.profile),
         local: localEngine,
         concurrency: s.concurrency,
+        localConcurrency,
       };
       if (translator) translator.reconfigure(config);
       else translator = new Translator(config);
     };
     // A change that lands while the first read is in flight is newer than what that read returns.
     const ready = getSettings().then((s) => {
-      if (!settings) configure(s);
+      if (!settings) void configure(s);
     });
-    watchSettings(configure);
+    watchSettings((s) => void configure(s));
 
     browser.runtime.onConnect.addListener((port) => {
       if (port.name !== TRANSLATE_PORT) return;

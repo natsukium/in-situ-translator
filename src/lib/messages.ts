@@ -56,6 +56,7 @@ export type OffscreenRequest = { target: "offscreen" } & (
   | { type: "local-abort"; id: number }
   | { type: "local-status" }
   | { type: "local-download" }
+  | { type: "local-configure"; nParallel: number }
 );
 
 export type Broadcast = { type: "local-progress"; progress: DownloadProgress };

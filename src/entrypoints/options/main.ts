@@ -51,6 +51,14 @@ concurrency.addEventListener("change", () => {
   void updateSettings({ concurrency: n });
 });
 
+const localConcurrency = $<HTMLInputElement>("local-concurrency");
+localConcurrency.value = String(settings.localConcurrency ?? 1);
+localConcurrency.addEventListener("change", () => {
+  const n = Math.min(8, Math.max(1, Math.round(Number(localConcurrency.value)) || 1));
+  localConcurrency.value = String(n);
+  void updateSettings({ localConcurrency: n });
+});
+
 for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="engine"]')) {
   radio.checked = radio.value === settings.engine;
   radio.addEventListener("change", () => void updateSettings({ engine: radio.value as EngineMode }));

@@ -6,6 +6,7 @@ import {
   downloadModel,
   localStatus,
   localTranslate,
+  setLocalParallelism,
   type DownloadProgress,
   type LocalStatus,
 } from "../local/runtime";
@@ -15,6 +16,8 @@ import { EngineUnavailableError, type TranslateRequest, type TranslationEngine }
 export interface LocalHost {
   status(): Promise<LocalStatus>;
   download(): Promise<void>;
+  /** Sets how many generations may run at once; reloads a loaded engine when the slot count changes. */
+  configure(nParallel: number): Promise<void>;
   translate(req: TranslateRequest, signal: AbortSignal): Promise<string>;
 }
 
@@ -27,6 +30,7 @@ function broadcastProgress(progress: DownloadProgress): void {
 export const inProcessHost: LocalHost = {
   status: localStatus,
   download: () => downloadModel(broadcastProgress),
+  configure: async (nParallel) => setLocalParallelism(nParallel),
   translate: localTranslate,
 };
 
@@ -73,6 +77,7 @@ export function offscreenHost(): LocalHost {
   return {
     status: () => send<LocalStatus>({ target: "offscreen", type: "local-status" }),
     download: () => send<void>({ target: "offscreen", type: "local-download" }),
+    configure: (nParallel) => send<void>({ target: "offscreen", type: "local-configure", nParallel }),
     translate: async (req, signal) => {
       signal.throwIfAborted();
       const id = nextId++;
@@ -91,6 +96,11 @@ export class LocalEngine implements TranslationEngine {
   private ready = false;
 
   constructor(private readonly host: LocalHost) {}
+
+  /** Forwards the parallelism setting to the host; the host reloads the engine if it was loaded. */
+  configure(nParallel: number): Promise<void> {
+    return this.host.configure(nParallel);
+  }
 
   async id(): Promise<string> {
     return JSON.stringify(["local", LOCAL_MODEL_ID, plamoProfile.id, plamoProfile.version]);

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LocalHost } from "./local";
 
 const browser = {
   offscreen: { hasDocument: vi.fn(), createDocument: vi.fn(async () => {}), Reason: { WORKERS: "WORKERS" } },
@@ -7,6 +8,7 @@ const browser = {
 vi.mock("wxt/browser", () => ({ browser }));
 vi.mock("@wllama/wllama", () => ({ LoggerWithoutDebug: {}, ModelManager: class {}, Wllama: class {} }));
 const { offscreenHost } = await import("./local");
+const { LocalEngine } = await import("./local");
 
 const STATUS = { webgpu: true, cached: true, loaded: false };
 
@@ -21,6 +23,12 @@ afterEach(() => {
 });
 
 describe("offscreen host", () => {
+  it("forwards a parallelism change to the offscreen document", async () => {
+    browser.runtime.sendMessage.mockResolvedValue({ ok: true, value: undefined });
+    await offscreenHost().configure(3);
+    expect(browser.runtime.sendMessage).toHaveBeenCalledWith({ target: "offscreen", type: "local-configure", nParallel: 3 });
+  });
+
   it("waits for a new offscreen document that nothing else would answer for", async () => {
     browser.runtime.sendMessage
       .mockRejectedValueOnce(new Error("Could not establish connection. Receiving end does not exist."))
@@ -65,5 +73,19 @@ describe("offscreen host", () => {
     browser.runtime.sendMessage.mockRejectedValueOnce(new Error("Extension context invalidated."));
     await expect(offscreenHost().status()).rejects.toThrow("Extension context invalidated.");
     expect(browser.runtime.sendMessage).toHaveBeenCalledOnce();
+  });
+});
+
+describe("LocalEngine.configure", () => {
+  it("forwards the parallelism setting to its host", async () => {
+    const host: LocalHost = {
+      status: vi.fn(),
+      download: vi.fn(),
+      configure: vi.fn(async () => {}),
+      translate: vi.fn(),
+    };
+    await new LocalEngine(host).configure(2);
+    expect(host.configure).toHaveBeenCalledOnce();
+    expect(host.configure).toHaveBeenCalledWith(2);
   });
 });
