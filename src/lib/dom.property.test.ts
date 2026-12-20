@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Ownership } from "./dom";
 import { collectSegments, fitsShape, isLeafElement, parseTranslation, shapeOf, type Token } from "./segment";
@@ -88,8 +88,8 @@ function setup(source: string) {
 }
 
 describe("Ownership properties", () => {
-  it("restores the exact original after any valid translation, and loses no element meanwhile", () => {
-    fc.assert(
+  it("restores the exact original after any valid translation, and loses no element meanwhile", async () => {
+    await fc.assert(
       fc.property(
         paragraph.chain((source) => {
           const { segments } = setup(source);
@@ -108,11 +108,11 @@ describe("Ownership properties", () => {
     );
   });
 
-  it("applies arbitrary output only when its placeholders fit, and otherwise leaves the page untouched", () => {
+  it("applies arbitrary output only when its placeholders fit, and otherwise leaves the page untouched", async () => {
     const junk = fc
       .array(fc.oneof(fc.string(), fc.constantFrom("<x0>", "</x0>", "<x0/>", "<x1/>", "<x1>", "<x2>", "</x1>", "</x2>", "<x9>")))
       .map((parts) => parts.join(""));
-    fc.assert(
+    await fc.assert(
       fc.property(paragraph, junk, (source, output) => {
         const { original, segments } = setup(source);
         const segment = segments[0]!;
@@ -127,8 +127,8 @@ describe("Ownership properties", () => {
     );
   });
 
-  it("accepts the serialised source of any segment returned unchanged", () => {
-    fc.assert(
+  it("accepts the serialised source of any segment returned unchanged", async () => {
+    await fc.assert(
       fc.property(paragraph, (source) => {
         const { segments } = setup(source);
         for (const s of segments) expect(fitsShape(s.source, shapeOf(s))).toBe(true);
@@ -136,11 +136,11 @@ describe("Ownership properties", () => {
     );
   });
 
-  it("sends no segment whose text holds placeholder-shaped literals, wherever they sit", () => {
+  it("sends no segment whose text holds placeholder-shaped literals, wherever they sit", async () => {
     const literal = fc
       .tuple(fc.nat({ max: 9 }), fc.constantFrom("<x#>", "</x#>", "<x#/>"))
       .map(([i, form]) => form.replace("#", String(i)));
-    fc.assert(
+    await fc.assert(
       fc.property(paragraph, literal, fc.nat(), fc.nat({ max: 3 }), (source, text, at, cut) => {
         document.body.innerHTML = source;
         const p = document.body.querySelector("p")!;
@@ -154,9 +154,9 @@ describe("Ownership properties", () => {
     );
   });
 
-  it("never touches a segment the page changed while it was pending, at any depth", () => {
+  it("never touches a segment the page changed while it was pending, at any depth", async () => {
     const kinds = ["insert", "edit", "remove", "swap", "insertInside"] as const;
-    fc.assert(
+    await fc.assert(
       fc.property(paragraph, fc.nat(), fc.constantFrom(...kinds), (source, at, kind) => {
         const { segments } = setup(source);
         const segment = segments[0]!;
@@ -200,8 +200,8 @@ function expectedText(tokens: Token[], elements: Element[]): string {
 describe("Ownership across several segments", () => {
   const page = fc.array(paragraph, { minLength: 1, maxLength: 4 }).map((ps) => ps.join(""));
 
-  it("restores the exact page after applying and restoring any subset in any order", () => {
-    fc.assert(
+  it("restores the exact page after applying and restoring any subset in any order", async () => {
+    await fc.assert(
       fc.property(
         page.chain((source) => {
           const { segments } = setup(source);
@@ -241,8 +241,8 @@ describe("Ownership across several segments", () => {
 });
 
 describe("Ownership when the page removes translated nodes", () => {
-  it("restores the original minus exactly the elements the page removed", () => {
-    fc.assert(
+  it("restores the original minus exactly the elements the page removed", async () => {
+    await fc.assert(
       fc.property(
         paragraph.chain((source) => {
           const { segments } = setup(source);

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { collectSegments, isSkipped, parseTranslation, type Token } from "./segment";
 
@@ -55,8 +55,8 @@ function translatableTextNodes(root: Node): Text[] {
 }
 
 describe("collectSegments properties", () => {
-  it("puts every translatable text node in exactly one segment and nothing else in any", () => {
-    fc.assert(
+  it("puts every translatable text node in exactly one segment and nothing else in any", async () => {
+    await fc.assert(
       fc.property(markup, (html) => {
         const root = render(html);
         const segments = collectSegments(root, () => false);
@@ -79,8 +79,8 @@ describe("collectSegments properties", () => {
     );
   });
 
-  it("builds each segment from contiguous siblings whose text matches its source", () => {
-    fc.assert(
+  it("builds each segment from contiguous siblings whose text matches its source", async () => {
+    await fc.assert(
       fc.property(markup, (html) => {
         for (const s of collectSegments(render(html), () => false)) {
           expect(s.nodes.every((n) => n.parentNode === s.parent)).toBe(true);
@@ -96,8 +96,8 @@ describe("collectSegments properties", () => {
     );
   });
 
-  it("covers text the page adds beside segments already claimed", () => {
-    fc.assert(
+  it("covers text the page adds beside segments already claimed", async () => {
+    await fc.assert(
       fc.property(markup, fc.array(fc.boolean()), fc.nat(), fc.nat(), (html, claim, where, at) => {
         const root = render(html);
         const owned = new Set<Node>();
@@ -126,8 +126,8 @@ describe("collectSegments properties", () => {
     );
   });
 
-  it("finds nothing new once every segment is claimed", () => {
-    fc.assert(
+  it("finds nothing new once every segment is claimed", async () => {
+    await fc.assert(
       fc.property(markup, (html) => {
         const root = render(html);
         const owned = new Set<Node>();
@@ -172,15 +172,15 @@ function serialize(tokens: Token[]): string {
 }
 
 describe("parseTranslation properties", () => {
-  it("reads back any placeholder tree it is given", () => {
-    fc.assert(
+  it("reads back any placeholder tree it is given", async () => {
+    await fc.assert(
       fc.property(tokenTree, ({ count, tree }) => {
         expect(parseTranslation(serialize(tree), count)).toEqual(tree);
       }),
     );
   });
 
-  it("rejects an otherwise valid tree in which a childless non-leaf comes back self-closing", () => {
+  it("rejects an otherwise valid tree in which a childless non-leaf comes back self-closing", async () => {
     const withChildless = tokenTree
       .filter(({ count }) => count > 0)
       .chain(({ count, tree }) => {
@@ -203,7 +203,7 @@ describe("parseTranslation properties", () => {
           return `<x${t.index}>${closeSelf(t.children, target)}</x${t.index}>`;
         })
         .join("");
-    fc.assert(
+    await fc.assert(
       fc.property(withChildless, ([count, tree, target]) => {
         expect(parseTranslation(closeSelf(tree, target), count)).toBeNull();
         expect(parseTranslation(closeSelf(tree, target), count, (i) => i === target)).not.toBeNull();
@@ -211,12 +211,12 @@ describe("parseTranslation properties", () => {
     );
   });
 
-  it("accepts only output that uses each placeholder once, keeps all text, nests nothing in a leaf, and pairs every non-leaf", () => {
+  it("accepts only output that uses each placeholder once, keeps all text, nests nothing in a leaf, and pairs every non-leaf", async () => {
     const piece = fc.oneof(
       fc.constantFrom("訳", " ", "<"),
       fc.integer({ min: 0, max: 3 }).chain((i) => fc.constantFrom(`<x${i}>`, `</x${i}>`, `<x${i}/>`)),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(piece, { maxLength: 12 }).map((p) => p.join("")),
         fc.integer({ min: 0, max: 3 }),

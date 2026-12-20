@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PortRequest, PortResponse } from "./messages";
 import { isIntact, type AppliedSegment } from "./dom";
@@ -371,7 +371,7 @@ function checkInvariants(env: FakeEnvironment, translator: PageTranslator): void
 describe("PageTranslator state machine", () => {
   it("keeps its bookkeeping consistent, leaks nothing, and translates everything once the page settles", async () => {
     await fc.assert(
-      fc.asyncProperty(page, fc.array(action, { maxLength: 30 }), async (html, actions) => {
+      fc.property(page, fc.array(action, { maxLength: 30 }), async (html, actions) => {
         // What the page took off itself, to check nothing keeps it alive in the end.
         const removed: WeakRef<Node>[] = [];
         // The run goes in a function of its own: a suspended async frame can keep stale
@@ -747,7 +747,7 @@ describe("PageTranslator state machine", () => {
 
   it("requests the visible segments nearest the middle of the viewport first", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.uniqueArray(fc.integer({ min: -400, max: 1200 }), { minLength: 1, maxLength: 8 }), async (tops) => {
+      fc.property(fc.uniqueArray(fc.integer({ min: -400, max: 1200 }), { minLength: 1, maxLength: 8 }), async (tops) => {
         document.body.innerHTML = tops.map((_, i) => `<p>Para ${i}</p>`).join("");
         const paragraphs = [...document.body.children];
         const env = new FakeEnvironment();

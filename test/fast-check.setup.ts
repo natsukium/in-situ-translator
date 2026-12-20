@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 declare const __FC_NUM_RUNS__: string;
 

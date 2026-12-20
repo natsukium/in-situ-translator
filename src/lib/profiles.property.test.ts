@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { normalizeBaseUrl, ServerEngine } from "./engines/server";
 import { LANGUAGES } from "./languages";
@@ -14,8 +14,8 @@ const PFML_TOKEN = /<\|plamo:[a-z]+\|>/g;
 const title = fc.option(fc.oneof(fc.string(), fc.constantFrom("Kubernetes docs", "<|plamo:tag|>x", 'Say "hi"')), { nil: undefined });
 
 describe("plamo prompt", () => {
-  it("keeps the template's structure for any text without a PFML token, and refuses text with one", () => {
-    fc.assert(
+  it("keeps the template's structure for any text without a PFML token, and refuses text with one", async () => {
+    await fc.assert(
       fc.property(pageText, fc.oneof(code, fc.constant("auto")), code, title, (text, sourceLang, targetLang, context) => {
         const req = { text, sourceLang, targetLang, context };
         if (text.includes("<|plamo:")) {
@@ -37,8 +37,8 @@ describe("plamo prompt", () => {
 });
 
 describe("chat prompt", () => {
-  it("names both languages, or asks for detection, and asks to keep tags exactly when the text has them", () => {
-    fc.assert(
+  it("names both languages, or asks for detection, and asks to keep tags exactly when the text has them", async () => {
+    await fc.assert(
       fc.property(pageText, fc.oneof(code, fc.constant("auto")), code, title, (text, sourceLang, targetLang, context) => {
         const r = chatProfile.request({ text, sourceLang, targetLang, context });
         if (r.kind !== "chat") throw new Error("expected a chat request");
@@ -59,16 +59,16 @@ describe("chat prompt", () => {
 });
 
 describe("parsing", () => {
-  it("returns any answer without a stop sequence unchanged apart from surrounding whitespace", () => {
-    fc.assert(
+  it("returns any answer without a stop sequence unchanged apart from surrounding whitespace", async () => {
+    await fc.assert(
       fc.property(pageText.filter((t) => !STOP_SEQUENCES.some((s) => t.includes(s))), (answer) => {
         for (const profile of [plamoProfile, chatProfile]) expect(profile.parse(answer)).toBe(answer.trim());
       }),
     );
   });
 
-  it("accepts only answers that stopped on their own", () => {
-    fc.assert(
+  it("accepts only answers that stopped on their own", async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.constantFrom("stop", "length", "content_filter", "tool_calls", null, undefined), fc.string()), (reason) => {
         if (reason === "stop") expect(() => requireFinished(reason)).not.toThrow();
         else expect(() => requireFinished(reason)).toThrow(/did not finish/);
@@ -87,7 +87,7 @@ describe("cache identity", () => {
 
   it("gives server engines the same id exactly when base URL, model and profile agree", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.tuple(baseUrl, model, setting), fc.tuple(baseUrl, model, setting), async (a, b) => {
+      fc.property(fc.tuple(baseUrl, model, setting), fc.tuple(baseUrl, model, setting), async (a, b) => {
         const engine = ([[origin, path], m, s]: typeof a) => new ServerEngine(origin + path, m, s);
         const same =
           normalizeBaseUrl(a[0].join("")) === normalizeBaseUrl(b[0].join("")) &&

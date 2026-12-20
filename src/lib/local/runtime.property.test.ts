@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 
 interface FakeEngine {
@@ -79,7 +79,7 @@ type Action = { kind: "parallelism"; n: number } | { kind: "translate" };
 describe("in-browser engine properties", () => {
   it("never exits an engine with work in flight, never keeps two engines alive, never runs more generations than slots, loads each engine with a configured slot count, and exits every engine exactly once once idle", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: -2, max: 12 }),
         fc.constantFrom<Behavior>("ok", "fail", "slow", "abort"),
         fc.array(

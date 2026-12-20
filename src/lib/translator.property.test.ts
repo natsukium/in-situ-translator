@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EngineUnavailableError, type TranslationEngine } from "./engines/types";
 import type { EngineMode } from "./settings";
@@ -42,7 +42,7 @@ afterEach(() => {
 describe("Translator routing properties", () => {
   it("routes, falls back, caches and rejects empty or misfitting results as the mode prescribes", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom<EngineMode>("auto", "server", "local"),
         fc.boolean(),
         fc.array(outcome, { maxLength: 12 }),

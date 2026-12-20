@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Limiter } from "./limiter";
 
@@ -7,7 +7,7 @@ describe("Limiter properties", () => {
     // A limit below one still runs one task at a time rather than none.
     const effective = (n: number) => Math.max(1, n);
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.scheduler(),
         fc.integer({ min: -1, max: 4 }),
         fc.array(fc.constantFrom("queued" as const, "aborted" as const, "abortedBefore" as const), { maxLength: 10 }),

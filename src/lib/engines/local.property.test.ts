@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 
 const browser = {
@@ -25,7 +25,7 @@ type Action = { kind: "configure"; n: number } | { kind: "work" } | { kind: "cra
 describe("offscreen host properties", () => {
   it("configures every new document before sending work to it, and ends on the last desired slot count", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.oneof(
             fc.record({ kind: fc.constant("configure" as const), n: fc.integer({ min: 0, max: 9 }) }),
