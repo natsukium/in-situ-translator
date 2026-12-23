@@ -49,7 +49,7 @@ Key features
 • Keyboard shortcuts: Alt+Shift+T (translate page / show original), Alt+Shift+S (translate selection), Alt+Shift+E (pick a section).
 
 Notes
-• In-browser translation requires a WebGPU-capable desktop browser (Chrome, or Firefox 153 and later). Firefox for Android supports server translation only.
+• In-browser translation requires a WebGPU-capable desktop browser (Chrome, or Firefox 153 and later). On Linux, WebGPU may have to be enabled in the browser's settings first; see the README. Firefox for Android supports server translation only.
 • The in-browser model is downloaded once from Hugging Face and is provided under the PLaMo Community License.
 ```
 
@@ -75,7 +75,7 @@ In Situ Translator は、クラウドではなく、お使いの端末やご自�
 • キーボードショートカット: Alt+Shift+T（ページ翻訳／原文に戻す）、Alt+Shift+S（選択範囲を翻訳）、Alt+Shift+E（部分を選んで翻訳）。
 
 ご注意
-• ブラウザー内翻訳には、WebGPU に対応したデスクトップ版ブラウザー（Chrome、または Firefox 153 以降）が必要です。Firefox for Android ではサーバー翻訳のみ利用できます。
+• ブラウザー内翻訳には、WebGPU に対応したデスクトップ版ブラウザー（Chrome、または Firefox 153 以降）が必要です。Linux では、先にブラウザーの設定で WebGPU を有効にする必要がある場合があります（README を参照）。Firefox for Android ではサーバー翻訳のみ利用できます。
 • ブラウザー内翻訳のモデルは Hugging Face から一度だけダウンロードします。このモデルには PLaMo Community License が適用されます。
 ```
 

@@ -48,7 +48,10 @@ stdenvNoCC.mkDerivation {
     hash = "sha256-Y0pPTFOq4DNwNIOjGz71plsMBketNHEYH/VHK71HXZo=";
   };
 
-  patches = [ ./0001-expose-load-params.patch ];
+  patches = [
+    ./0001-expose-load-params.patch
+    ./0002-webgpu-bound-pending-writes.patch
+  ];
 
   # WebKit has no wasm relaxed SIMD and refuses the whole module when one kernel file uses it.
   # The kernels it speeds up are CPU ones; the engine runs on WebGPU, where it makes no difference.

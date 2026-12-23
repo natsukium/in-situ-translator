@@ -1,0 +1,71 @@
+--- a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
++++ b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
+@@ -92,6 +92,11 @@
+ #define WEBGPU_RUNTIME_WAIT_TIMEOUT_NS           (WEBGPU_RUNTIME_WAIT_TIMEOUT_MS * 1e6)
+ #define WEBGPU_PARAMS_BUF_SIZE_BYTES             256  // enough for 64 parameters
+ #define WEBGPU_SET_ROWS_ERROR_BUF_SIZE_BYTES     4
++// wgpu (Firefox) stages every WriteBuffer in host-visible device memory until the queue finishes it, and reports
++// out of memory instead of falling back to system memory: https://github.com/gfx-rs/wgpu/issues/9745
++// Without Resizable BAR that heap is ~256 MiB and shared with other processes, so there is no safe large value;
++// 4 MiB is the smallest block wgpu allocates, so going lower would not use less. Must be a multiple of 4.
++#define WEBGPU_MAX_PENDING_WRITE_BYTES           (4u * 1024 * 1024)
+ #define WEBGPU_STORAGE_BUF_BINDING_MULT          4    // a storage buffer binding size must be a multiple of 4
+ 
+ /* End Constants */
+@@ -192,6 +197,8 @@
+     wgpu::Queue    queue;
+     uint32_t       command_submit_batch_size = WEBGPU_DEFAULT_COMMAND_SUBMIT_BATCH_SIZE;
+     uint32_t       max_inflight_batches      = UINT32_MAX;
++    // Tensor bytes handed to WriteBuffer since ggml_backend_webgpu_write_tensor_data last waited.
++    size_t         pending_write_bytes       = 0;
+ 
+     webgpu_capabilities  capabilities;
+     // Shared buffer to move data from device to host
+@@ -543,6 +550,29 @@
+                                           "Queue wait", "Queue work", callback_message.c_str());
+ }
+ 
++// Writes tensor data with at most WEBGPU_MAX_PENDING_WRITE_BYTES in flight. offset and size must be multiples of 4.
++static void ggml_backend_webgpu_write_tensor_data(webgpu_global_context & ctx,
++                                                  wgpu::Buffer &          buffer,
++                                                  size_t                  offset,
++                                                  const void *            data,
++                                                  size_t                  size) {
++    const uint8_t * src = (const uint8_t *) data;
++    while (size > 0) {
++        if (ctx->pending_write_bytes >= WEBGPU_MAX_PENDING_WRITE_BYTES) {
++            // The wait covers only submitted work, and wgpu holds writes back until a submit.
++            ctx->queue.Submit(0, nullptr);
++            ggml_backend_webgpu_wait_queue(ctx);
++            ctx->pending_write_bytes = 0;
++        }
++        const size_t chunk = std::min<size_t>(size, WEBGPU_MAX_PENDING_WRITE_BYTES - ctx->pending_write_bytes);
++        ctx->queue.WriteBuffer(buffer, offset, src, chunk);
++        ctx->pending_write_bytes += chunk;
++        offset += chunk;
++        src += chunk;
++        size -= chunk;
++    }
++}
++
+ static void ggml_backend_webgpu_map_buffer(webgpu_global_context & ctx,
+                                            wgpu::Buffer &          buffer,
+                                            wgpu::MapMode           mode,
+@@ -3985,7 +4015,7 @@
+     size_t total_offset = ggml_webgpu_tensor_offset(tensor) + offset;
+ 
+     // Write aligned portion
+-    buf_ctx->global_ctx->queue.WriteBuffer(buf_ctx->buffer, total_offset, data, (size / 4) * 4);
++    ggml_backend_webgpu_write_tensor_data(buf_ctx->global_ctx, buf_ctx->buffer, total_offset, data, (size / 4) * 4);
+ 
+     if (size % 4 != 0) {
+         // If size is not a multiple of 4, we need to memset the remaining bytes
+@@ -4105,7 +4135,7 @@
+     }
+ 
+     if (size > 0) {
+-        buf_ctx->global_ctx->queue.WriteBuffer(buf_ctx->buffer, total_offset, data, (size / 4) * 4);
++        ggml_backend_webgpu_write_tensor_data(buf_ctx->global_ctx, buf_ctx->buffer, total_offset, data, (size / 4) * 4);
+     }
+ 
+     if (size % 4 != 0) {
