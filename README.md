@@ -96,6 +96,11 @@ Any self-hosted server exposing an OpenAI-compatible API (`/v1/models`) works â€
 | Firefox desktop | MV2 (140+) | Firefox 153+ (background page) | Earlier Firefox versions lack default-enabled JSPI for WebGPU Wasm |
 | Firefox for Android | MV2 (142+) | No (server only) | MV2 is used so host permissions are granted at install |
 
+On Linux, WebGPU may have to be turned on first:
+
+- **Firefox**: set `dom.webgpu.enabled` to `true` in `about:config`.
+- **Chrome**: if the options page says WebGPU is not available, enable `#enable-vulkan`, `#default-angle-vulkan` and `#vulkan-from-angle` in `chrome://flags` (tested with Chromium 159 on X11 and an NVIDIA GPU).
+
 Known limitations:
 
 - **Invalid placeholder output**: if a model drops or breaks inline markup placeholders (`<x0>â€¦</x0>`, `<x1/>`), the segment keeps its original text rather than risking lost links or code.
